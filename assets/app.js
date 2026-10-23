@@ -3830,7 +3830,8 @@ function currentRaceRows(race) {
 
 function raceHistoryState(geoid) {
   if (!state.raceHistory.has(geoid)) {
-    state.raceHistory.set(geoid, { selected: "current", records: [], status: "idle" });
+    state.raceHistory.set(geoid, { selected: "current", records: [], status: "idle",
+      projectionStatus: "idle", projection: null });
   }
   return state.raceHistory.get(geoid);
 }
@@ -3862,11 +3863,59 @@ function historicalRaceBody(record) {
     <a class="race-history-source" href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)} ↗</a>`;
 }
 
+function projectedRaceBody(projection, result) {
+  const bars = (rows) => rows.map((row) => `<div class="bar-row historical-race-row">
+    <span>${escapeHtml(row.label)}</span>
+    <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width:${row.share}%;background:${row.color}"></span></span>
+    <span class="bar-value">${pct(row.share)}</span></div>`).join("");
+  const ranges = (rows) => rows.map((row) => `<tr><th scope="row">${escapeHtml(row.label)}</th>
+    <td>${pct(row.share)}</td><td>${pct(row.low)}–${pct(row.high)}</td></tr>`).join("");
+  const migration = result.current.migration || {};
+  const migrationNote = result.migrationApplied
+    ? `The Asian growth trend has a limited immigration-scenario adjustment (${Math.round(result.migrationWeight * 100)}% sensitivity weight), using measured arrivals here and national low/main/high assumptions.`
+    : "Migration inputs are missing, too uncertain, or do not support an adjustment here; no migration uplift is assumed.";
+  const asianEvidence = result.asianTrend
+    ? `<p class="stat-note race-projection-trend">Local Asian population trend: ${result.asianTrend.history.map((point) =>
+      `${point.year}: ${number(point.count)} (${pct(point.share)})`).join("; ")}; 2020–2024 ACS: ${number(result.current.race[3])} (${pct(result.asianTrend.acsShare)}). The fitted starting count-growth rate is ${pct(result.asianTrend.annualRate * 100)} per year before gradual damping and the bounded migration adjustment. This is a population growth rate, not percentage points of share.</p>` : "";
+  return `<div class="race-projection" data-projection-year="${projection.year}">
+    <div class="race-projection-banner"><strong>${projection.year} projection</strong><span>${projection.uncertainty}</span></div>
+    <p class="stat-note">Conditional scenario, not an official Census forecast. ${result.historicalSupport}. Percentages are approximate; later decades depend strongly on assumptions.</p>
+    <p class="stat-note">Race totals below include Hispanic residents, matching the historical censuses. These seven race groups sum to 100%. This differs from the current ACS card's non-Hispanic race breakdown.</p>
+    ${bars(projection.rows)}
+    <div class="race-ethnicity-detail"><span class="stat-label">Ethnicity (overlaps race above)</span>${bars(projection.ethnicity)}</div>
+    <details class="race-projection-details"><summary>Scenario ranges &amp; assumptions</summary>
+      <p class="stat-note">These are sensitivity ranges across slower, central, faster, and unchanged-composition scenarios, widened by ACS sampling margins and an additional ±0.05 percentage points per future year for unmodeled change. They are not calibrated statistical confidence intervals. Individual lower/upper bounds do not sum to 100%.</p>
+      <div class="race-projection-table-wrap"><table class="race-projection-table"><caption>${projection.year} scenario sensitivity</caption>
+        <thead><tr><th scope="col">Race / ethnicity</th><th scope="col">Central</th><th scope="col">Range</th></tr></thead>
+        <tbody>${ranges(projection.rows)}<tr><th colspan="3" scope="colgroup">Ethnicity (overlapping)</th></tr>${ranges(projection.ethnicity)}</tbody>
+      </table></div>
+      <p class="stat-note">Inputs: ${result.censusYears.join(", ")} censuses and the 2020–2024 ACS. The ACS represents a five-year period; the model uses its midpoint, 2022, not a point-in-time 2024 census.</p>
+      <p class="stat-note">Annualized log population-count growth receives 70% weight from the latest census interval and 30% from the preceding interval when present. That rate is blended equally with the 2010-to-ACS rate, bounded, and gradually damped. A single ACS dip below 2020 no longer switches off an otherwise corroborated long-term trend. Race shares are normalized after projecting counts. These weights are scenario assumptions, not statistically fitted probabilities.</p>
+      <p class="stat-note">Classification safeguard: White, Other race, and Two or more races use their combined count trend while retaining their latest ACS mix and separate labels. This avoids repeatedly extrapolating the 2020 question/coding shift as population growth. It is a conservative modeling assumption, not a prediction that racial identification will remain fixed. Births, deaths, housing limits, and future policies are not modeled separately.</p>
+      ${asianEvidence}
+      <p class="stat-note">${escapeHtml(migrationNote)}</p>
+      <ul class="race-projection-evidence">
+        <li>Asian residents who moved from abroad in the past year: ${number(migration.abroad)}${migration.abroadMoe == null ? "" : ` (±${number(migration.abroadMoe)} ACS margin)`}.</li>
+        <li>Asian arrivals from another county or state: ${number(migration.domestic)}.</li>
+        <li>Asia-born residents who entered the U.S. since 2010: ${number(migration.asiaRecent)}.</li>
+      </ul>
+      <p class="stat-note">Arrivals are gross flows, not net migration, and are never added on top of historical growth. Asian race is not the same as birthplace in Asia. The national race-specific migration series ends in 2060; its final index is held after 2060 while local trends continue to fade. 2070–2100 are especially speculative.</p>
+      <p class="stat-note">Matching geography codes do not prove unchanged boundaries. Annexations, redistricting, race-question changes, intermarriage, and changing self-identification can break historical trends. Areas are modeled independently; local results are not constrained to add up to state or national projections.</p>
+      <a class="race-history-source" href="docs/census-race-projections.md" target="_blank" rel="noreferrer">Model methodology ↗</a><br>
+      <a class="race-history-source" href="https://data.census.gov/table/ACSDT5Y2024.B07004D" target="_blank" rel="noreferrer">ACS migration by current residence ↗</a><br>
+      <a class="race-history-source" href="https://www.census.gov/data/datasets/2023/demo/popproj/2023-popproj.html" target="_blank" rel="noreferrer">Census national immigration scenarios ↗</a>
+    </details>
+  </div>`;
+}
+
 function raceChart(geoid, profile) {
   const history = raceHistoryState(geoid);
-  const periods = CensusRaceHistory.periods(history.records);
+  const projections = history.projection?.projections || [];
+  const periods = CensusRaceHistory.periods(history.records, projections);
+  if (!periods.includes(history.selected)) history.selected = "current";
   const selectedIndex = periods.indexOf(history.selected);
   const record = history.records.find((item) => String(item.year) === history.selected);
+  const projection = projections.find((item) => `projection:${item.year}` === history.selected);
   const currentLabel = `${profile.detail.release?.name || "Current ACS"} (estimate)`;
   const isMerged = Boolean(areaByGeoid(geoid)?.isMergedUrbanArea);
   let status = "";
@@ -3876,20 +3925,26 @@ function raceChart(geoid, profile) {
     ? "Historical counts are not combined for this custom merged urban boundary."
     : "No matching historical record is included for this geography. Historical coverage varies by boundary type and census.";
   else status = `${history.records.length} archived censuses available (${history.records[0].year}–${history.records.at(-1).year}). Coverage varies by geography; missing years are not zero.`;
+  let projectionStatus = "";
+  if (history.projectionStatus === "loading") projectionStatus = "Checking local trends and migration inputs…";
+  else if (history.projectionStatus === "error") projectionStatus = 'Projection inputs could not load. Census history is still available. <button type="button" data-projection-retry>Retry projections</button>';
+  else if (history.projection?.available) projectionStatus = "Projections available for 2030–2100. Use the forward arrow or year selector. These are conditional scenarios, not official Census forecasts.";
+  else if (history.projection) projectionStatus = `Projections unavailable: ${escapeHtml(history.projection.reason)}`;
   return `<article class="mini-chart race-history-chart">
     <span class="chart-label">${escapeHtml(tr("Race & ethnicity"))}</span>
     <div class="race-year-controls" role="group" aria-label="Race and ethnicity census year">
-      <button type="button" data-race-step="-1" aria-label="Previous census" title="Previous census" ${selectedIndex <= 0 ? "disabled" : ""}>←</button>
+      <button type="button" data-race-step="-1" aria-label="Previous census or projection" title="Previous census or projection" ${selectedIndex <= 0 ? "disabled" : ""}>←</button>
       <select aria-label="Race and ethnicity census" data-race-year>
-        ${periods.map((period) => `<option value="${period}" ${history.selected === period ? "selected" : ""}>${escapeHtml(period === "current" ? currentLabel : `${period} Census`)}</option>`).join("")}
+        ${periods.map((period) => `<option value="${period}" ${history.selected === period ? "selected" : ""}>${escapeHtml(period === "current" ? currentLabel : period.startsWith("projection:") ? `${period.slice(11)} Projection` : `${period} Census`)}</option>`).join("")}
       </select>
-      <button type="button" data-race-step="1" aria-label="Next census" title="Next census" ${selectedIndex >= periods.length - 1 ? "disabled" : ""}>→</button>
+      <button type="button" data-race-step="1" aria-label="Next census or projection" title="Next census or projection" ${selectedIndex >= periods.length - 1 ? "disabled" : ""}>→</button>
     </div>
     <p class="stat-note race-section-scope">Only this section changes. Other profile statistics remain on the current ACS release.</p>
     <div class="race-history-body" aria-live="polite" aria-atomic="true">
-      ${record ? historicalRaceBody(record) : `<p class="stat-note">Hispanic residents are shown separately from the non-Hispanic race categories.</p>${currentRaceRows(profile.metrics.race)}`}
+      ${projection ? projectedRaceBody(projection, history.projection) : record ? historicalRaceBody(record) : `<p class="stat-note">Hispanic residents are shown separately from the non-Hispanic race categories.</p>${currentRaceRows(profile.metrics.race)}`}
     </div>
     <p class="stat-note race-history-status" role="status">${status}</p>
+    <p class="stat-note race-projection-status" role="status">${projectionStatus}</p>
   </article>`;
 }
 
@@ -3898,7 +3953,7 @@ function bindRaceHistory(geoid, profile) {
   if (!section || section.dataset.geoid !== geoid) return;
   section.querySelectorAll("[data-race-step]").forEach((button) => button.addEventListener("click", () => {
     const history = raceHistoryState(geoid);
-    history.selected = CensusRaceHistory.adjacent(history.records, history.selected, Number(button.dataset.raceStep));
+    history.selected = CensusRaceHistory.adjacent(history.records, history.selected, Number(button.dataset.raceStep), history.projection?.projections || []);
     refreshRaceHistory(geoid, profile, `[data-race-step="${button.dataset.raceStep}"]`);
   }));
   section.querySelector("[data-race-year]")?.addEventListener("change", (event) => {
@@ -3906,6 +3961,7 @@ function bindRaceHistory(geoid, profile) {
     refreshRaceHistory(geoid, profile, "[data-race-year]");
   });
   section.querySelector("[data-race-retry]")?.addEventListener("click", () => loadRaceHistory(geoid, profile));
+  section.querySelector("[data-projection-retry]")?.addEventListener("click", () => loadRaceProjections(geoid, profile));
 }
 
 function refreshRaceHistory(geoid, profile, focusSelector) {
@@ -3919,9 +3975,27 @@ function refreshRaceHistory(geoid, profile, focusSelector) {
   }
 }
 
+async function loadRaceProjections(geoid, profile) {
+  const history = raceHistoryState(geoid);
+  if (history.status !== "ready" || ["loading", "ready"].includes(history.projectionStatus)) return;
+  history.projectionStatus = "loading";
+  refreshRaceHistory(geoid, profile);
+  try {
+    const merged = Boolean(areaByGeoid(geoid)?.isMergedUrbanArea);
+    const inputs = merged || !history.records.length ? null : await CensusRaceProjections.load(geoid);
+    history.projection = CensusRaceProjections.build(history.records, inputs,
+      { geoid, merged, release: profile.detail.release?.id });
+    history.projectionStatus = "ready";
+  } catch {
+    history.projectionStatus = "error";
+  }
+  refreshRaceHistory(geoid, profile);
+}
+
 async function loadRaceHistory(geoid, profile) {
   const history = raceHistoryState(geoid);
-  if (history.status === "loading" || history.status === "ready") return;
+  if (history.status === "ready") return loadRaceProjections(geoid, profile);
+  if (history.status === "loading") return;
   history.status = "loading";
   refreshRaceHistory(geoid, profile);
   try {
@@ -3931,6 +4005,7 @@ async function loadRaceHistory(geoid, profile) {
     history.status = "error";
   }
   refreshRaceHistory(geoid, profile);
+  await loadRaceProjections(geoid, profile);
 }
 
 function normalizeParty(party) {

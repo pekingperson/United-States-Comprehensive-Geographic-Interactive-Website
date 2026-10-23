@@ -57,6 +57,8 @@ The generated `data/` files are committed so the website can open without runnin
 
 Profile statistics are also bundled from the official 2020–2024 ACS Summary File, so Census Reporter outages do not prevent profiles from loading. Refresh them with `npm run census-profile-data`; run `npm run test:map` to validate. See [profile data coverage and loading behavior](docs/census-profile-loading.md).
 
+Race & Ethnicity includes historical census navigation and, where a local trend passes the data-quality screen, conditional projections for every decade from 2030 through 2100. Only that profile section changes. Refresh projection inputs with `npm run census-projection-data`. See [projection methodology, migration inputs, uncertainty and exclusions](docs/census-race-projections.md); these are exploratory scenarios, not official Census forecasts.
+
 ## School District Data
 
 School district profiles use the committed manual cache first, then official public data from the Urban Institute Education Data API. Those official fields come from NCES CCD, CRDC, EDFacts, and SAIPE datasets. Niche and US News profile links are shown for current third-party ratings and rankings; their proprietary grade/review/ranking tables should only be added to the manual cache when licensed or manually verified for reuse.

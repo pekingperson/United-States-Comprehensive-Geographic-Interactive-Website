@@ -4,6 +4,7 @@ const path = require("node:path");
 const { test } = require("node:test");
 const vm = require("node:vm");
 const history = require("../assets/census-race-history.js");
+const projections = require("../assets/census-race-projections.js");
 const script = readFileSync(require.resolve("../assets/census-race-history.js"), "utf8");
 const app = readFileSync(require.resolve("../assets/app.js"), "utf8");
 const dataRoot = path.join(__dirname, "../data/census-race-history");
@@ -117,7 +118,7 @@ test("matching historical race categories keep the map's existing colors", () =>
   assert.equal(colors["Two or more races"], "#8c51b5");
 });
 
-function profileSetup(load = async () => [history.decode(sample)], merged = false) {
+function profileSetup(load = async () => [history.decode(sample)], merged = false, projectionApi = { ...projections, load: async () => null }) {
   const listeners = {};
   const section = { dataset: { geoid }, innerHTML: "",
     querySelectorAll: () => [-1, 1].map((step) => ({ dataset: { raceStep: String(step) },
@@ -125,6 +126,7 @@ function profileSetup(load = async () => [history.decode(sample)], merged = fals
     querySelector: (selector) => ({ addEventListener: (_, callback) => { listeners[selector] = callback; }, focus: () => {} }) };
   const context = vm.createContext({
     state: { selectedGeoid: geoid, raceHistory: new Map() }, CensusRaceHistory: { ...history, load },
+    CensusRaceProjections: projectionApi,
     document: { querySelector: (selector) => { assert.equal(selector, "#profile-race"); return section; } },
     areaByGeoid: () => merged ? { isMergedUrbanArea: true } : null,
     escapeHtml: (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
@@ -177,6 +179,60 @@ test("load errors preserve current ACS and expose retry; merged areas never use 
   assert.match(merged.section.innerHTML, /custom merged urban boundary/);
 });
 
+test("future arrows stay in the race card, label projections, stop at 2100 and return to actual data", async () => {
+  const result = { available: true, historicalSupport: "Limited historical support (two censuses)", censusYears: [2010, 2020],
+    current: { migration: {} }, projections: projections.YEARS.map((year) => ({ year, uncertainty: "High uncertainty",
+      rows: [{ key: "asian", label: "Asian", color: "#ff0000", share: 55, low: 45, high: 65 }], ethnicity: [] })) };
+  const { context, section, listeners, profile } = profileSetup(undefined, false,
+    { load: async () => ({}), build: () => result });
+  await context.loadRaceHistory(geoid, profile);
+  assert.match(section.innerHTML, /value="projection:2030"/);
+  assert.match(section.innerHTML, /CURRENT ACS CHART/);
+  for (const year of projections.YEARS) {
+    listeners[1]();
+    assert.equal(context.raceHistoryState(geoid).selected, `projection:${year}`);
+    assert.match(section.innerHTML, new RegExp(`data-projection-year="${year}"`));
+    assert.match(section.innerHTML, /not an official Census forecast/);
+    assert.match(section.innerHTML, /not calibrated statistical confidence intervals/);
+  }
+  listeners[1]();
+  assert.equal(context.raceHistoryState(geoid).selected, "projection:2100");
+  assert.match(section.innerHTML, /Next census or projection" disabled/);
+  for (let i = 0; i < 8; i += 1) listeners[-1]();
+  assert.match(section.innerHTML, /CURRENT ACS CHART/);
+  listeners[-1]();
+  assert.equal(context.raceHistoryState(geoid).selected, "2020");
+});
+
+test("projection failures cannot erase actual charts and can be retried independently", async () => {
+  let broken = true;
+  const fixture = profileSetup(undefined, false, { ...projections, load: async () => { if (broken) throw new Error("Offline"); return null; } });
+  await fixture.context.loadRaceHistory(geoid, fixture.profile);
+  assert.match(fixture.section.innerHTML, /CURRENT ACS CHART/);
+  assert.match(fixture.section.innerHTML, /data-projection-retry/);
+  fixture.listeners[-1]();
+  assert.match(fixture.section.innerHTML, /100 people counted in 2020/);
+  broken = false;
+  await fixture.context.loadRaceProjections(geoid, fixture.profile);
+  assert.equal(fixture.context.raceHistoryState(geoid).projectionStatus, "ready");
+  assert.doesNotMatch(fixture.section.innerHTML, /data-projection-retry/);
+});
+
+test("late projection responses cannot overwrite a newly selected profile", async () => {
+  let resolve;
+  const pending = new Promise((done) => { resolve = done; });
+  const fixture = profileSetup(undefined, false, { ...projections, load: () => pending });
+  fixture.context.raceHistoryState(geoid).status = "ready";
+  fixture.context.raceHistoryState(geoid).records = [history.decode(sample)];
+  const loading = fixture.context.loadRaceProjections(geoid, fixture.profile);
+  fixture.context.state.selectedGeoid = "04000US39";
+  fixture.section.dataset.geoid = "04000US39";
+  fixture.section.innerHTML = "OHIO";
+  resolve(null);
+  await loading;
+  assert.equal(fixture.section.innerHTML, "OHIO");
+});
+
 test("every generated record decodes, has a source, and lives in its indexed small shard", () => {
   let records = 0;
   for (const file of manifest.files) {
@@ -222,5 +278,7 @@ test("all app entry points load the history helper before the application", () =
     const html = readFileSync(path.join(__dirname, "..", file), "utf8");
     assert.ok(html.indexOf("assets/census-profile-source.js") < html.indexOf("assets/census-race-history.js"));
     assert.ok(html.indexOf("assets/census-race-history.js") < html.indexOf("assets/app.js"));
+    assert.ok(html.indexOf("assets/census-race-projections.js") > html.indexOf("assets/census-race-history.js"));
+    assert.ok(html.indexOf("assets/census-race-projections.js") < html.indexOf("assets/app.js"));
   }
 });

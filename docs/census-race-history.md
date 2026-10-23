@@ -2,6 +2,8 @@
 
 Each profile's Race & Ethnicity card has previous/next controls and a year selector. The default remains the profile's current ACS estimate. Selecting a census changes only this card, not the population headline, other statistics, map layer, or profile URL. The selection is retained while that geography's profile rerenders.
 
+The forward arrow now also reaches conditional 2030–2100 projections where modern census history and current ACS data pass the trend screen. See [projection assumptions and limitations](census-race-projections.md). Historical observations remain unchanged and future entries are explicitly labeled as projections.
+
 ## Coverage and interpretation
 
 This is a bundled, key-free archive of **available verified records**, not a claim that every historical Census publication has been digitized here. The selector lists only years actually included for that geography. A missing year/category is not zero. Exact coverage counts by summary level and year are generated in `data/census-race-history/manifest.json`.

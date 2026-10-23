@@ -130,12 +130,13 @@
       }));
   }
 
-  function periods(records) {
-    return [...new Set(records.map((record) => String(record.year)))].sort().concat("current");
+  function periods(records, projections = []) {
+    return [...new Set(records.map((record) => String(record.year)))].sort().concat("current",
+      projections.map((projection) => `projection:${projection.year}`));
   }
 
-  function adjacent(records, selected, direction) {
-    const values = periods(records);
+  function adjacent(records, selected, direction, projections = []) {
+    const values = periods(records, projections);
     const index = values.indexOf(String(selected));
     return index < 0 ? "current" : values[Math.max(0, Math.min(values.length - 1, index + direction))];
   }

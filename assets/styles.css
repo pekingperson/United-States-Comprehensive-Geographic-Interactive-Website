@@ -989,6 +989,31 @@ body.panel-resizing #map {
   display: none;
 }
 
+.race-projection-status:empty { display: none; }
+.race-projection-banner {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 12px;
+  margin-top: 12px;
+  padding: 10px;
+  border-left: 3px solid #bc7110;
+  border-radius: 4px;
+  background: #fff5df;
+  color: #694108;
+  font-size: 12px;
+}
+.race-projection-details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+.race-projection-details summary { cursor: pointer; font-size: 12px; font-weight: 700; color: var(--blue); }
+.race-projection-details summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
+.race-projection-table-wrap { overflow-x: auto; }
+.race-projection-table { width: 100%; border-collapse: collapse; font-size: 11px; font-variant-numeric: tabular-nums; }
+.race-projection-table caption { text-align: left; font-weight: 700; padding: 8px 0; }
+.race-projection-table th, .race-projection-table td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: right; }
+.race-projection-table th:first-child { text-align: left; }
+.race-projection-table td { white-space: nowrap; }
+.race-projection-evidence { padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.5; }
+
 .source-note {
   padding: 12px 18px 18px;
   color: var(--muted);
