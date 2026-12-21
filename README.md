@@ -57,7 +57,7 @@ The generated `data/` files are committed so the website can open without runnin
 
 Profile statistics are also bundled from the official 2020–2024 ACS Summary File, so Census Reporter outages do not prevent profiles from loading. Refresh them with `npm run census-profile-data`; run `npm run test:map` to validate. See [profile data coverage and loading behavior](docs/census-profile-loading.md).
 
-Race & Ethnicity includes historical census navigation and, where a local trend passes the data-quality screen, conditional projections for every decade from 2030 through 2100. Only that profile section changes. Refresh projection inputs with `npm run census-projection-data`. See [projection methodology, migration inputs, uncertainty and exclusions](docs/census-race-projections.md); these are exploratory scenarios, not official Census forecasts.
+Race & Ethnicity includes historical census navigation and local projections for 2030 through 2100 where the decennial census counts show a clear trend. Projections start with the 2020 Census and use only decennial census data. The ACS estimate remains available in the dropdown. Only this section changes when you select a year. Run `npm run census-projection-data` to recalculate coverage across the archive. See [how the map calculates projections and scenario ranges](docs/census-race-projections.md).
 
 ## School District Data
 

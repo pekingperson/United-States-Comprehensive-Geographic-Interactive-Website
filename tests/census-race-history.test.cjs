@@ -129,7 +129,7 @@ test("matching historical race categories keep the map's existing colors", () =>
   assert.equal(colors["Two or more races"], "#8c51b5");
 });
 
-function profileSetup(load = async () => [history.decode(sample)], merged = false, projectionApi = { ...projections, load: async () => null }) {
+function profileSetup(load = async () => [history.decode(sample)], merged = false, projectionApi = projections) {
   const listeners = {};
   const section = { dataset: { geoid }, innerHTML: "",
     querySelectorAll: () => [-1, 1].map((step) => ({ dataset: { raceStep: String(step) },
@@ -217,12 +217,12 @@ test("load errors preserve current ACS and expose retry; merged areas never use 
   assert.match(merged.section.innerHTML, /CURRENT ACS CHART/);
 });
 
+function localHistory() {
+  return JSON.parse(readFileSync(path.join(dataRoot, history.shardFor(geoid))))[geoid].records.map(history.decode);
+}
+
 test("future arrows stay in the race card, label projections, stop at 2100 and return to actual data", async () => {
-  const result = { available: true, historicalSupport: "Limited historical support (two censuses)", censusYears: [2010, 2020],
-    current: { migration: {} }, projections: projections.YEARS.map((year) => ({ year, uncertainty: "High uncertainty",
-      rows: [{ key: "asian", label: "Asian", color: "#ff0000", share: 55, low: 45, high: 65 }], ethnicity: [] })) };
-  const { context, section, listeners, profile } = profileSetup(undefined, false,
-    { load: async () => ({}), build: () => result });
+  const { context, section, listeners, profile } = profileSetup(async () => localHistory());
   await context.loadRaceHistory(geoid, profile);
   assert.match(section.innerHTML, /value="projection:2030"/);
   assert.match(section.innerHTML, /value="2020" selected/);
@@ -231,8 +231,10 @@ test("future arrows stay in the race card, label projections, stop at 2100 and r
     listeners[1]();
     assert.equal(context.raceHistoryState(geoid).selected, `projection:${year}`);
     assert.match(section.innerHTML, new RegExp(`data-projection-year="${year}"`));
-    assert.match(section.innerHTML, /not an official Census forecast/);
-    assert.match(section.innerHTML, /not calibrated statistical confidence intervals/);
+    assert.match(section.innerHTML, /Based only on the .*2010, 2020 censuses/);
+    assert.match(section.innerHTML, /no statistical confidence level/);
+    assert.doesNotMatch(section.innerHTML, /ACS margin|migration adjustment|ACS sampling|midpoint, 2022/);
+    if (year === 2030) assert.match(section.innerHTML, />6\.4%<\/span>/);
   }
   listeners[1]();
   assert.equal(context.raceHistoryState(geoid).selected, "projection:2100");
@@ -248,35 +250,41 @@ test("future arrows stay in the race card, label projections, stop at 2100 and r
   assert.equal(context.raceHistoryState(geoid).selected, "projection:2030");
 });
 
-test("projection failures cannot erase actual charts and can be retried independently", async () => {
-  let broken = true;
-  const fixture = profileSetup(undefined, false, { ...projections, load: async () => { if (broken) throw new Error("Offline"); return null; } });
+test("a calculation failure leaves the decennial chart and ACS dropdown working", async () => {
+  const fixture = profileSetup(undefined, false, { build() { throw new Error("Calculation error"); } });
   await fixture.context.loadRaceHistory(geoid, fixture.profile);
   assert.match(fixture.section.innerHTML, /100 people counted in 2020/);
-  assert.match(fixture.section.innerHTML, /data-projection-retry/);
+  assert.match(fixture.section.innerHTML, /Could not calculate projections/);
   assert.match(fixture.section.innerHTML, /Next census or projection" disabled/);
   fixture.listeners["[data-race-year]"]({ target: { value: "current" } });
   assert.match(fixture.section.innerHTML, /CURRENT ACS CHART/);
-  broken = false;
-  await fixture.context.loadRaceProjections(geoid, fixture.profile);
-  assert.match(fixture.section.innerHTML, /value="current" selected/);
-  assert.equal(fixture.context.raceHistoryState(geoid).projectionStatus, "ready");
-  assert.doesNotMatch(fixture.section.innerHTML, /data-projection-retry/);
 });
 
-test("late projection responses cannot overwrite a newly selected profile", async () => {
-  let resolve;
-  const pending = new Promise((done) => { resolve = done; });
-  const fixture = profileSetup(undefined, false, { ...projections, load: () => pending });
-  fixture.context.raceHistoryState(geoid).status = "ready";
-  fixture.context.raceHistoryState(geoid).records = [history.decode(sample)];
-  const loading = fixture.context.loadRaceProjections(geoid, fixture.profile);
-  fixture.context.state.selectedGeoid = "04000US39";
-  fixture.section.dataset.geoid = "04000US39";
-  fixture.section.innerHTML = "OHIO";
-  resolve(null);
-  await loading;
-  assert.equal(fixture.section.innerHTML, "OHIO");
+test("the chart calculates once from census history regardless of profile release or estimates", async () => {
+  const records = localHistory();
+  const expected = projections.build(records, { geoid });
+  assert.ok(expected.available);
+  for (const release of [{ id: "acs2024_5yr", name: "ACS 2024 5-year" }, undefined]) {
+    let calls = 0;
+    const fixture = profileSetup(async () => records, false, {
+      build(...args) {
+        calls++;
+        assert.equal(args[0], records);
+        assert.deepEqual(Object.keys(args[1]), ["geoid"]);
+        assert.equal(args[1].geoid, geoid);
+        return projections.build(...args);
+      }
+    });
+    fixture.profile.detail.release = release;
+    fixture.profile.metrics.race = release ? { asian: 99 } : { asian: 1 };
+    await fixture.context.loadRaceHistory(geoid, fixture.profile);
+    fixture.listeners["[data-race-year]"]({ target: { value: "current" } });
+    fixture.listeners[1]();
+    await fixture.context.loadRaceHistory(geoid, fixture.profile);
+    assert.equal(calls, 1);
+    assert.deepEqual(fixture.context.raceHistoryState(geoid).projection, expected);
+    assert.match(fixture.section.innerHTML, /data-projection-year="2030"/);
+  }
 });
 
 test("every generated record decodes, has a source, and lives in its indexed small shard", () => {

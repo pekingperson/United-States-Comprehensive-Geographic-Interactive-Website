@@ -1,79 +1,55 @@
-# Race / ethnicity projections: exploratory local scenarios
+# Race and ethnicity projections from decennial censuses
 
-When a geography passes the trend screen, the Race & Ethnicity arrows move directly between the **2020 Census** and the **2030 Projection**. The forward arrow continues by decade through 2100. The ACS 2024 5-year estimate remains available in the dropdown and supplies the starting population counts for the projections. Changing the year affects only this section.
+The map uses **2020 Census counts** as its starting point for every projection. The 2010 and 2020 censuses are required. A comparable 2000 Census adds a second decade of history where available. The [census history archive](census-race-history.md) supplies all population counts. Earlier censuses have different race categories.
 
-These are **custom, conditional extrapolations, not official Census Bureau forecasts**. Numerical consistency and software tests do not establish forecast accuracy. Model parameters and ranges are explicit sensitivity assumptions, not estimated probabilities or empirically calibrated prediction intervals. The model does not separately forecast births, deaths, housing constraints, policy, intermarriage or racial identification. Results after 2060 are especially speculative. Local results are independent and do not aggregate to state/national control totals.
+The arrows go directly between the 2020 Census and the 2030 projection and continue by decade through 2100. The ACS 2024 five-year estimate remains available in the dropdown. Selecting it changes only the displayed chart. ACS counts, sampling margins and migration tables play no role in eligibility, projections or ranges.
 
-## Inputs and categories
+## Which areas qualify
 
-- Same-geography **2000, 2010 and 2020** census population counts from the existing history archive. Both 2010 and 2020 are required; 2000 is included when available. Earlier years are not fitted because modern multiple-race and Asian/Pacific Islander categories are incompatible.
-- **2020–2024 ACS 5-year**, table [B03002](https://api.census.gov/data/2024/acs/acs5/groups/B03002.html), with margins of error. It is a period estimate anchored at its **2022 midpoint**, not a count of the population on a date in 2024. The full table combines Hispanic and non-Hispanic counts for each race; approximate combined count MOEs use root-sum-of-squares.
-- Local [B07004D](https://api.census.gov/data/2024/acs/acs5/groups/B07004D.html): Asian-alone residents aged 1+ who moved from abroad, another county in the same state, or another state in the prior year. These are **gross arrivals**, not net migration or proof of Asian-origin immigration.
-- Local [B05007](https://api.census.gov/data/2024/acs/acs5/groups/B05007.html): Asia-born residents and those who entered the United States since 2010. These are **stocks by entry period**, not a time series of annual arrivals. Birthplace in Asia and Asian race are not interchangeable.
-- [2023 national population projections, dataset 4](https://www.census.gov/data/datasets/2023/demo/popproj/2023-popproj.html): Asian-alone, both-sexes net international migration under low, main and high immigration scenarios, **2023–2060**. The [official file layout](https://www2.census.gov/programs-surveys/popproj/technical-documentation/file-layouts/2023/np2023_d4.pdf) specifies that race-specific projections end in 2060. The 2060 index is held for later local scenarios; no official 2070–2100 race series is invented. These are the **2023-vintage assumptions**, not a claim to incorporate subsequent policy changes.
+The model accepts one complete record per census year from the archive's summary files or Missouri Census Data Center extracts. It checks the seven race counts against the total and requires both Hispanic and non-Hispanic White counts. A recorded zero is valid. Missing counts cannot substitute for zero.
 
-Projected race categories include Hispanic residents, just like the historical census charts. The seven race shares total 100%; Hispanic origin and non-Hispanic White are separate overlapping rows. The current ACS card retains its existing mutually exclusive non-Hispanic-race-plus-Hispanic definition. A prominent note explains this difference when entering projections. Projected percentages do not overwrite actual data. Future population counts are not presented as measured facts.
+- Each census used must have at least 1,000 residents. Each population total must be between 65% and 160% of the previous total. Large changes can indicate a boundary change.
+- The model excludes custom merged urban areas, census tracts, block groups, congressional districts, state legislative districts and public use microdata areas. Those boundaries need a verified historical match.
+- At least one of the Black, Asian, Hispanic, non-Hispanic White or combined White, Other race and Two or more races populations must have at least 100 residents in both 2010 and 2020. Its count and share must have moved in the same direction, by at least 100 people and one percentage point.
+- With a comparable 2000 census, the same share must also have moved at least 0.3 percentage points in that direction during 2000–2010. The profile labels these histories **moderate historical support**. With only 2010 and 2020, the profile labels the trend **limited historical support** because only one interval is observed.
 
-## Availability screen
+## How the map calculates shares
 
-1. Require complete modern-category 2010 and 2020 records, a valid matching ACS release, and at least 1,000 residents in every fitted census and the ACS.
-2. Withhold if the population ratio between censuses falls outside 0.65–1.60 or ACS/2020 falls outside 0.75–1.30. This flags large discontinuities, **not all boundary changes**.
-3. At least one of Black, Asian, Hispanic, non-Hispanic White, or the combined White/Other/Multiracial count must have a same-direction count and share change: at least 100 people, 1 percentage point in 2010–2020, and at least 100 people in that group in 2020. If 2000 is present, the preceding share change must have the same sign and be at least 0.3 points.
-4. The ACS must confirm at least half of the preceding share change and not reverse materially relative to 2020 (tolerance: max of 0.5 points and the approximate share MOE). The category's ACS MOE cannot exceed half its count. A two-census series that passes is explicitly **limited historical support**; a three-census series is **moderate historical support**, never a high-confidence forecast.
-5. Reclassification between White, Other race and Two or more races cannot alone qualify an area, because changes to race questions and coding can cause substantial discontinuities. Their combined count, rather than the all-White count alone, is screened.
-6. Custom merged areas are withheld. Tracts, block groups, congressional/state legislative districts and PUMAs are withheld pending a verified boundary crosswalk. Matching codes alone are insufficient for these frequently redefined boundaries. Places, county subdivisions, counties, states, nation, regions/divisions and other matched types are screened individually. Existing but unmatched/new places are not given fabricated history.
+For each group the model computes annual log growth as `ln(count at end / count at start) / 10`. It gives 70% weight to 2010–2020 and 30% to 2000–2010. If the 2000 count is unavailable or zero, it uses 2010–2020 alone. The growth rate is capped at ±0.06 per year. When either recent count is below 100, the model holds that count constant at its 2020 value. Its share can still change.
 
-All qualifying areas use the same model. There are **no hardcoded coastal, rural, state, racial-destination or city overrides**. Shared geography codes in other types still do not prove constant boundaries; the UI retains that warning. Future work should use harmonized boundaries and backtest with held-out censuses before treating results as decision-grade forecasts.
+White, Other race and Two or more races share a single growth rate based on their combined count. Their proportions within this group stay at their 2020 levels. This reduces the risk of extrapolating a change in how people reported race or how the census coded responses. The chart retains all seven race categories.
 
-## Calculation
+For a year `t` years after 2020, the projected count is `count2020 × exp(rate × momentum × decay × (1 − exp(−t / decay)))`. Growth gradually slows. The map divides each resulting count by the sum of the projected counts. It rounds shares to tenths of a percent using largest remainders so the seven displayed race shares add to 100%.
 
-For each fitted population count, compute **annualized log growth**: `log(laterCount / earlierCount) / yearsBetween`. With three censuses, weight 2010–2020 at **0.7** and 2000–2010 at **0.3**; with two, use the latest interval. Skip the older interval if its starting count is zero. Blend that historical rate **50/50** with `log(ACS_count / 2010_count) / (2022 − 2010)`, and cap the result at **−6% to +6% per year**. The ACS comparison spans a full interval; it is not a noisy two-year growth estimate. These weights remain explicit sensitivity assumptions, not fitted probabilities.
+| Scenario | Momentum | Decay in years |
+| --- | ---: | ---: |
+| Slower growth | 0.5 | 18 |
+| Central estimate | 1 | 35 |
+| Faster growth | 1.5 | 65 |
 
-The exponential projection needs a log rate. Dividing historical absolute gains by today's already-larger count, as the first version did, understated sustained compound growth. Similarly, a lower ACS count than the 2020 census should not automatically erase growth since 2010. Groups with fewer than 100 people in 2010, 2020 or the ACS, missing MOEs, or an ACS MOE above half the count get zero independent growth. A material ACS reversal **relative to 2010**, opposite the historical count trend by more than the ACS count MOE, also gets zero independent growth. The earlier 35% fallback and abrupt ACS-versus-2020 switch are removed; the longer-interval blend incorporates the newer evidence instead. Area-level availability still requires at least one clear, ACS-supported share trend. A zero independent rate can still produce a changing percentage when other groups grow.
+Race totals include Hispanic residents. A separate calculation applies the same method to Hispanic residents of any race, non-Hispanic White residents and all remaining residents. The displayed non-Hispanic White share cannot exceed the total White share. The two displayed ethnicity shares together cannot exceed 100%.
 
-### Classification safeguard
+## Interpreting the ranges
 
-The Census Bureau cautions that [2020 race-question and coding changes](https://www.census.gov/newsroom/press-releases/2021/population-changes-nations-diversity.html) especially affect comparisons of White, Some Other Race and Multiracial populations. Its [ACS comparison guidance](https://www.census.gov/programs-surveys/acs/guidance/comparing-acs-data/2024.html) also warns about differences in instruments, processing and population controls. A large classification shift must not be repeatedly compounded as though it were recurring net demographic growth.
+Each range covers the three growth scenarios and an unchanged 2020 share. Both ends widen by 0.05 percentage points per year after 2020, within 0–100%. These ranges illustrate sensitivity to the assumptions. They have no statistical confidence level. The endpoints for different groups describe different possibilities and should not be summed.
 
-Fit the **combined White + Other race + Two or more races count**, then give those three categories that common growth rate, retaining their **latest ACS internal proportions**. The combined count changes relative to other groups; the three identities keep separate labels and are never relabeled as White. Pool MOEs use root-sum-of-squares; a missing component MOE leaves the pool MOE missing. This is a conservative assumption about an unresolved measurement break, not a claim to have harmonized historical race responses or to know future self-identification. It also does not remove every classification difference affecting other races. Future harmonized data should replace this safeguard.
+The map produces independent local scenarios. The Census Bureau has not issued these forecasts. The calculations capture migration only through its effect on past census counts. There are no additional migration forecasts, city-specific adjustments or regional targets. Future births, deaths, migration, housing constraints, changes in self-identification and annexations can all alter the outcome. Projections after 2060 are especially uncertain. Local scenarios need not add up to state or national totals.
 
-### Future shares
+## Example results
 
-For horizon `t = targetYear − 2022`, effective elapsed years are `d × (1 − exp(−t/d))`. Project each count as `ACS_count × exp(rate × effectiveYears × momentum × migrationFactor)`, then normalize the seven counts to shares. Central assumptions are **d = 35 years, momentum = 1**; slower assumptions are **18 years, 0.5**; faster assumptions are **65 years, 1.5**. This prevents unbounded linear percentages or negative populations. Zero baselines are not replaced by invented positive counts. Display rounding uses largest remainders so the seven displayed race percentages also total 100.0%.
+The following percentages are for the Asian population alone, including Hispanic residents. Only the first column of percentages is an observed census share.
 
-Hispanic, non-Hispanic White and remaining population use the same log-rate method as a separate partition, then are reconciled so non-Hispanic White cannot exceed all-White, and Hispanic plus non-Hispanic White cannot exceed 100%. The remaining group's sampling screen uses the root-sum-of-squares of the two ethnicity count MOEs with the total treated as fixed; this is an approximation, not a formal confidence test.
-
-### Revision checks
-
-Model `20261022-count-trends-v2` fixes the current-count denominator, abrupt short-interval freeze, and repeated classification-shift extrapolation. It does not add a California, Peninsula, San Gabriel Valley or Asian-share target. For example, the bundled inputs produce these central Asian shares (race alone, including Hispanic residents):
-
-| Geography | Latest ACS | 2030 | 2050 | 2100 |
+| Place | 2020 Census | 2030 projection | 2050 projection | 2100 projection |
 | --- | ---: | ---: | ---: | ---: |
-| Millbrae, CA | 48.2% | 54.3% | 64.3% | 73.0% |
-| Menlo Park, CA | 19.1% | 26.3% | 41.9% | 58.9% |
-| Walnut, CA | 69.4% | 72.6% | 77.6% | 81.7% |
-| San Gabriel, CA | 60.0% | 62.0% | 65.4% | 68.5% |
+| San Bruno, CA | 32.2% | 39.1% | 48.6% | 57.7% |
+| Millbrae, CA | 52.7% | 63.0% | 74.9% | 83.7% |
+| Menlo Park, CA | 17.2% | 25.1% | 38.5% | 53.5% |
+| Sunnyvale, CA | 50.0% | 57.8% | 67.5% | 75.5% |
+| Walnut, CA | 67.5% | 71.6% | 76.4% | 80.5% |
+| San Gabriel, CA | 63.7% | 68.2% | 73.5% | 78.0% |
 
-These are reproducible scenario outputs, not external forecasts or accuracy benchmarks. Some locations do not increase under the revision: recent counts and the composition of the remaining population still matter. The profile's expanded explanation shows the local historical Asian counts/shares, ACS baseline, and fitted starting growth rate.
+## Recalculating and testing
 
-### Migration adjustment
+Run `npm run census-projection-data` to apply the browser's model to the local archive and update [the coverage summary](../data/census-projections/manifest.json). Model `20261220-decennial-v3` produces eight decades of results for 49,763 geographies, including 13,367 with two comparable censuses. The browser calculates each profile directly from its historical records without another download.
 
-Do **not** add gross arrivals to census count growth: that would double-count migration already represented in the observed trend. Only the Asian trend is adjusted for a *change* in national immigration assumptions, with a maximum **0.35 sensitivity weight**:
-
-`weight = 0.35 × max(0, 1 − abroadMOE/abroad) × min(1, AsiaRecent/AsianCount) × min(1, abroad/annualAsianCountChange)`.
-
-Require positive historical Asian count growth, at least 20 arrivals from abroad, and arrival/recent-Asia-stock estimates greater than their MOEs; otherwise weight is zero. A location with reliable recent immigration connections can respond more to national immigration assumptions. A place without those data does not receive a guessed regional uplift. Domestic arrivals are shown as supporting context only: outflows are unavailable, so a domestic **net** migration adjustment is not invented.
-
-For each future year and low/main/high scenario, average national Asian net migration from 2023 to that year (capped at 2060), divide by the national main-series 2023 value and bound this ratio to **0.5–1.5**. The multiplier is `1 + weight × (ratio − 1)`. Thus even at maximum weight the migration effect is bounded to ±17.5% of the local Asian growth rate. Other racial/ethnic groups use their measured local count trends without a separate international-migration adjustment.
-
-### Ranges
-
-For each category, take the envelope of slower, central, faster and unchanged-composition shares. Widen by the approximate ACS count-MOE/population percentage and a structural sensitivity allowance of **±0.05 percentage points per horizon year**. Clamp to 0–100%. These marginal bounds are not a coherent single population composition and should not be summed. They are **not confidence intervals**, do not cover every possible future, and are not a guarantee of any outcome.
-
-## Build and operation
-
-Run `npm run census-projection-data`. The generator reuses the cached B03002 bulk table, downloads two additional ACS bulk tables and three public national scenario CSVs, and writes small same-origin shards to `data/census-projections/`. Download caches under `reports/census-projection-cache/` are ignored. No API key or external runtime service is required. Missing values stay missing; suppressed estimates are never zero-filled. The archive stores **inputs**, not millions of repeated future-year rows. Projections are computed only for the selected geography.
-
-Failures in projection downloads leave actual Census/ACS profiles and historical arrows working, with a separate retry control. Stale async responses cannot overwrite another profile. All HTML variants load the helper before the application.
-
-Run `npm run test:map` for model, archive, navigation, missing-data, sampling-error, category-consistency and request-failure tests. Tests validate implementation and data integrity, **not real-world forecast accuracy**.
+Run `npm run test:map` to check the model, archive coverage, chart navigation and composition constraints. These tests verify implementation and data consistency. Forecast accuracy remains uncertain.

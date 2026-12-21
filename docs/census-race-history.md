@@ -2,7 +2,7 @@
 
 Each profile's Race & Ethnicity card opens on the **2020 Census** when a matching record is available. The **ACS 2024 5-year estimate** remains in the year selector and appears by default if the 2020 record is missing or fails to load. The arrows and selector change only this card. The population headline, other statistics, map layer, and profile URL stay the same. The card keeps your selection when the profile refreshes.
 
-The forward arrow now also reaches conditional 2030–2100 projections where modern census history and current ACS data pass the trend screen. See [projection assumptions and limitations](census-race-projections.md). Historical observations remain unchanged and future entries are explicitly labeled as projections.
+Where the decennial census counts show a clear local trend, the forward arrow goes from the 2020 Census to the 2030 projection and continues by decade through 2100. The ACS estimate remains a separate dropdown option. See [projection assumptions and limitations](census-race-projections.md).
 
 ## Coverage and interpretation
 
