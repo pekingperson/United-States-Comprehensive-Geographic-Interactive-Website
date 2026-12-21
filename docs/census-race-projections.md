@@ -1,6 +1,6 @@
 # Race / ethnicity projections: exploratory local scenarios
 
-The race card's forward arrow continues from historical censuses through the current ACS estimate to **2030, 2040, 2050, 2060, 2070, 2080, 2090 and 2100**, when a geography passes the trend screen. The selector labels each future year **Projection**. Other profile statistics, population headlines, the map and URL do not change.
+When a geography passes the trend screen, the Race & Ethnicity arrows move directly between the **2020 Census** and the **2030 Projection**. The forward arrow continues by decade through 2100. The ACS 2024 5-year estimate remains available in the dropdown and supplies the starting population counts for the projections. Changing the year affects only this section.
 
 These are **custom, conditional extrapolations, not official Census Bureau forecasts**. Numerical consistency and software tests do not establish forecast accuracy. Model parameters and ranges are explicit sensitivity assumptions, not estimated probabilities or empirically calibrated prediction intervals. The model does not separately forecast births, deaths, housing constraints, policy, intermarriage or racial identification. Results after 2060 are especially speculative. Local results are independent and do not aggregate to state/national control totals.
 

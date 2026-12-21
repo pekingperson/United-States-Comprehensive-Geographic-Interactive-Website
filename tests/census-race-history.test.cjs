@@ -70,14 +70,25 @@ test("network failures and malformed responses can be retried", async () => {
   }
 });
 
-test("arrows skip unavailable censuses, stop at both ends, and include current ACS", () => {
+test("arrows skip missing censuses and stop at the last census when projections are unavailable", () => {
   const records = [{ year: 1980 }, { year: 2020 }, { year: 2000 }];
   assert.deepEqual(history.periods(records), ["1980", "2000", "2020", "current"]);
   assert.equal(history.adjacent(records, "current", -1), "2020");
   assert.equal(history.adjacent(records, "2000", -1), "1980");
   assert.equal(history.adjacent(records, "1980", -1), "1980");
-  assert.equal(history.adjacent(records, "2020", 1), "current");
+  assert.equal(history.adjacent(records, "2020", 1), "2020");
+  assert.equal(history.adjacent(records, "current", 1), "current");
   assert.equal(history.adjacent([], "current", -1), "current");
+});
+
+test("arrows skip ACS in both directions while the dropdown keeps it between 2020 and 2030", () => {
+  const records = [{ year: 2010 }, { year: 2020 }];
+  const future = [{ year: 2030 }, { year: 2040 }];
+  assert.deepEqual(history.periods(records, future), ["2010", "2020", "current", "projection:2030", "projection:2040"]);
+  assert.equal(history.adjacent(records, "2020", 1, future), "projection:2030");
+  assert.equal(history.adjacent(records, "projection:2030", -1, future), "2020");
+  assert.equal(history.adjacent(records, "current", -1, future), "2020");
+  assert.equal(history.adjacent(records, "current", 1, future), "projection:2030");
 });
 
 test("historical categories preserve zero versus unavailable and avoid a zero-population divide", () => {
@@ -148,6 +159,7 @@ test("the race card opens on 2020 and keeps an explicit ACS choice across profil
   await loading;
   assert.equal(context.raceHistoryState(geoid).selected, "2020");
   assert.match(section.innerHTML, /value="2020" selected>2020 Census/);
+  assert.match(section.innerHTML, /Next census or projection" disabled/);
   assert.match(section.innerHTML, /100 people counted in 2020/);
   assert.match(section.innerHTML, /ACS 2024 5-year \(estimate\)/);
   listeners["[data-race-year]"]({ target: { value: "current" } });
@@ -214,8 +226,7 @@ test("future arrows stay in the race card, label projections, stop at 2100 and r
   await context.loadRaceHistory(geoid, profile);
   assert.match(section.innerHTML, /value="projection:2030"/);
   assert.match(section.innerHTML, /value="2020" selected/);
-  listeners[1]();
-  assert.match(section.innerHTML, /CURRENT ACS CHART/);
+  assert.doesNotMatch(section.innerHTML, /Next census or projection" disabled/);
   for (const year of projections.YEARS) {
     listeners[1]();
     assert.equal(context.raceHistoryState(geoid).selected, `projection:${year}`);
@@ -226,10 +237,15 @@ test("future arrows stay in the race card, label projections, stop at 2100 and r
   listeners[1]();
   assert.equal(context.raceHistoryState(geoid).selected, "projection:2100");
   assert.match(section.innerHTML, /Next census or projection" disabled/);
-  for (let i = 0; i < 8; i += 1) listeners[-1]();
-  assert.match(section.innerHTML, /CURRENT ACS CHART/);
-  listeners[-1]();
+  for (const year of projections.YEARS.toReversed()) {
+    assert.equal(context.raceHistoryState(geoid).selected, `projection:${year}`);
+    listeners[-1]();
+  }
   assert.equal(context.raceHistoryState(geoid).selected, "2020");
+  listeners["[data-race-year]"]({ target: { value: "current" } });
+  assert.match(section.innerHTML, /CURRENT ACS CHART/);
+  listeners[1]();
+  assert.equal(context.raceHistoryState(geoid).selected, "projection:2030");
 });
 
 test("projection failures cannot erase actual charts and can be retried independently", async () => {
@@ -238,7 +254,8 @@ test("projection failures cannot erase actual charts and can be retried independ
   await fixture.context.loadRaceHistory(geoid, fixture.profile);
   assert.match(fixture.section.innerHTML, /100 people counted in 2020/);
   assert.match(fixture.section.innerHTML, /data-projection-retry/);
-  fixture.listeners[1]();
+  assert.match(fixture.section.innerHTML, /Next census or projection" disabled/);
+  fixture.listeners["[data-race-year]"]({ target: { value: "current" } });
   assert.match(fixture.section.innerHTML, /CURRENT ACS CHART/);
   broken = false;
   await fixture.context.loadRaceProjections(geoid, fixture.profile);

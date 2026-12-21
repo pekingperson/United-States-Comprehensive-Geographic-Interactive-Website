@@ -3920,7 +3920,8 @@ function raceChart(geoid, profile) {
   const projections = history.projection?.projections || [];
   const periods = CensusRaceHistory.periods(history.records, projections);
   if (!periods.includes(history.selected)) history.selected = "current";
-  const selectedIndex = periods.indexOf(history.selected);
+  const canStep = (direction) =>
+    CensusRaceHistory.adjacent(history.records, history.selected, direction, projections) !== history.selected;
   const record = history.records.find((item) => String(item.year) === history.selected);
   const projection = projections.find((item) => `projection:${item.year}` === history.selected);
   const currentLabel = `${profile.detail.release?.name || "Current ACS"} (estimate)`;
@@ -3939,11 +3940,11 @@ function raceChart(geoid, profile) {
   return `<article class="mini-chart race-history-chart">
     ${label}
     <div class="race-year-controls" role="group" aria-label="Race and ethnicity census year">
-      <button type="button" data-race-step="-1" aria-label="Previous census or projection" title="Previous census or projection" ${selectedIndex <= 0 ? "disabled" : ""}>←</button>
+      <button type="button" data-race-step="-1" aria-label="Previous census or projection" title="Previous census or projection" ${canStep(-1) ? "" : "disabled"}>←</button>
       <select aria-label="Race and ethnicity census" data-race-year>
         ${periods.map((period) => `<option value="${period}" ${history.selected === period ? "selected" : ""}>${escapeHtml(period === "current" ? currentLabel : period.startsWith("projection:") ? `${period.slice(11)} Projection` : `${period} Census`)}</option>`).join("")}
       </select>
-      <button type="button" data-race-step="1" aria-label="Next census or projection" title="Next census or projection" ${selectedIndex >= periods.length - 1 ? "disabled" : ""}>→</button>
+      <button type="button" data-race-step="1" aria-label="Next census or projection" title="Next census or projection" ${canStep(1) ? "" : "disabled"}>→</button>
     </div>
     <p class="stat-note race-section-scope">Only this section changes. Other profile statistics remain on the current ACS release.</p>
     <div class="race-history-body" aria-live="polite" aria-atomic="true">

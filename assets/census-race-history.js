@@ -136,7 +136,8 @@
   }
 
   function adjacent(records, selected, direction, projections = []) {
-    const values = periods(records, projections);
+    // Keep ACS in the dropdown and let either arrow leave it when selected.
+    const values = periods(records, projections).filter((period) => period !== "current" || selected === "current");
     const index = values.indexOf(String(selected));
     return index < 0 ? "current" : values[Math.max(0, Math.min(values.length - 1, index + direction))];
   }
