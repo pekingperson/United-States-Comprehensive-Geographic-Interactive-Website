@@ -1,0 +1,112 @@
+[
+  {
+    "key": "nyc",
+    "code": "3651000",
+    "name": "New York",
+    "state": "NY",
+    "source": "Neighborhood tabulation areas",
+    "label": "ntaname",
+    "field": "nta2020",
+    "href": "https://data.cityofnewyork.us/d/9nt8-h7nd",
+    "download": "https://data.cityofnewyork.us/resource/9nt8-h7nd.geojson"
+  },
+  {
+    "key": "chicago",
+    "code": "1714000",
+    "name": "Chicago",
+    "state": "IL",
+    "source": "Community areas",
+    "label": "community",
+    "field": "area_numbe",
+    "href": "https://data.cityofchicago.org/d/igwz-8jzy",
+    "download": "https://data.cityofchicago.org/resource/igwz-8jzy.geojson"
+  },
+  {
+    "key": "sf",
+    "code": "0667000",
+    "name": "San Francisco",
+    "state": "CA",
+    "source": "Analysis neighborhoods",
+    "label": "nhood",
+    "field": null,
+    "href": "https://data.sf.gov/d/j2bu-swwd",
+    "download": "https://data.sf.gov/resource/j2bu-swwd.geojson"
+  },
+  {
+    "key": "la",
+    "code": "0644000",
+    "name": "Los Angeles",
+    "state": "CA",
+    "source": "Mapping L.A. neighborhoods",
+    "label": "name",
+    "field": null,
+    "href": "https://services5.arcgis.com/7nsPwEMP38bSkCjy/arcgis/rest/services/LA_Times_Neighborhoods/FeatureServer",
+    "download": "https://services5.arcgis.com/7nsPwEMP38bSkCjy/arcgis/rest/services/LA_Times_Neighborhoods/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  },
+  {
+    "key": "bos",
+    "code": "2507000",
+    "name": "Boston",
+    "state": "MA",
+    "source": "Boston Planning Department neighborhoods",
+    "label": "name",
+    "field": "neighborhood_id",
+    "href": "https://gis.bostonplans.org/hosting/rest/services/Hosted/Boston_Neighborhood_Boundaries/FeatureServer",
+    "download": "https://gis.bostonplans.org/hosting/rest/services/Hosted/Boston_Neighborhood_Boundaries/FeatureServer/5/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  },
+  {
+    "key": "den",
+    "code": "0820000",
+    "name": "Denver",
+    "state": "CO",
+    "source": "Statistical neighborhoods",
+    "label": "NBHD_NAME",
+    "field": "NBHD_ID",
+    "href": "https://services1.arcgis.com/zdB7qR0BtYrg0Xpl/arcgis/rest/services/ODC_ADMN_NEIGHBORHOOD_A/FeatureServer",
+    "download": "https://services1.arcgis.com/zdB7qR0BtYrg0Xpl/arcgis/rest/services/ODC_ADMN_NEIGHBORHOOD_A/FeatureServer/13/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  },
+  {
+    "key": "hou",
+    "code": "4835000",
+    "name": "Houston",
+    "state": "TX",
+    "source": "Super neighborhoods",
+    "label": "SNBNAME",
+    "field": "POLYID",
+    "href": "https://services.arcgis.com/NummVBqZSIJKUeVR/arcgis/rest/services/COH_Super_Neighborhoods_view/FeatureServer",
+    "download": "https://services.arcgis.com/NummVBqZSIJKUeVR/arcgis/rest/services/COH_Super_Neighborhoods_view/FeatureServer/3/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  },
+  {
+    "key": "phl",
+    "code": "4260000",
+    "name": "Philadelphia",
+    "state": "PA",
+    "source": "PennDOT neighborhood boundaries",
+    "label": "NEIGHBORHOOD_NAME",
+    "field": "NEIGHBORHOOD_NUMBER",
+    "href": "https://services1.arcgis.com/jOy9iZUXBy03ojXb/arcgis/rest/services/Philadelphia_Neighborhood_Boundaries/FeatureServer",
+    "download": "https://services1.arcgis.com/jOy9iZUXBy03ojXb/arcgis/rest/services/Philadelphia_Neighborhood_Boundaries/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  },
+  {
+    "key": "sea",
+    "code": "5363000",
+    "name": "Seattle",
+    "state": "WA",
+    "source": "Community reporting areas",
+    "label": "GEN_ALIAS",
+    "field": null,
+    "href": "https://catalog.data.gov/dataset/community-reporting-areas",
+    "download": "https://services.arcgis.com/ZOyb2t4B0UYuYNYH/arcgis/rest/services/CITYPLAN_CRA/FeatureServer/43/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  },
+  {
+    "key": "dc",
+    "code": "1150000",
+    "name": "Washington",
+    "state": "DC",
+    "source": "Neighborhood clusters",
+    "label": "NBH_NAMES",
+    "field": "NAME",
+    "href": "https://catalog.data.gov/dataset/neighborhood-clusters",
+    "download": "https://maps2.dcgis.dc.gov/dcgis/rest/services/DCGIS_DATA/Administrative_Other_Boundaries_WebMercator/MapServer/17/query?where=1%3D1&outFields=*&outSR=4326&f=geojson"
+  }
+]

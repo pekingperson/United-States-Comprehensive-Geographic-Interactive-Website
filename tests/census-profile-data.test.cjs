@@ -76,6 +76,12 @@ test("every saved profile has a name, valid estimates, population, and one consi
 test("every mapped boundary type and the reported Cupertino profile has usable saved Census data", () => {
   const examples = app.slice(app.indexOf("const GEOGRAPHY_TYPES"), app.indexOf("const GEOGRAPHY_BY_ID"));
   for (const match of examples.matchAll(/geoid: "([^"]+)"/g)) {
+    if (require("../assets/place-plus.js").isNeighborhood(match[1])) {
+      const city = require("../data/place-plus/index.json").cities.find(c => c.code === match[1].slice(1, 8));
+      const profile = require(`../data/place-plus/${city.key}.json`).profiles[match[1]];
+      assert.ok(profile.population > 0 && profile.acs.B03002001 > 0);
+      continue;
+    }
     const row = rowFor(match[1]);
     assert.ok(row, `Missing boundary type: ${match[1]}`);
     assert.ok(value(row, "B01001001") >= 0);

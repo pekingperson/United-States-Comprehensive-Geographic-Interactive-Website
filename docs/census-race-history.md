@@ -4,6 +4,8 @@ Each profile's Race & Ethnicity card opens on the **2020 Census** when a matchin
 
 Where the decennial census counts show a clear local trend, the forward arrow goes from the 2020 Census to the 2030 projection and continues by decade through 2100. The ACS estimate remains a separate dropdown option. See [projection assumptions and limitations](census-race-projections.md).
 
+Expand **Two or more races** to see the counts and percentages for each combination. See [Place+ boundaries and race combinations](place-plus.md) for neighborhood estimates, the separate ACS groupings and the assumptions used for projections.
+
 ## Coverage and interpretation
 
 This is a bundled, key-free archive of **available verified records**, not a claim that every historical Census publication has been digitized here. The selector lists only years actually included for that geography. A missing year/category is not zero. Exact coverage counts by summary level and year are generated in `data/census-race-history/manifest.json`.

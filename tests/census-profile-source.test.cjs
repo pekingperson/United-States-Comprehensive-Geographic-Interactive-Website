@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { test } = require("node:test");
 const vm = require("node:vm");
+const PlacePlus = require("../assets/place-plus.js");
 
 const script = readFileSync(require.resolve("../assets/census-profile-source.js"), "utf8");
 const app = readFileSync(require.resolve("../assets/app.js"), "utf8");
@@ -174,6 +175,7 @@ test("language statistics preserve the age-5-plus universe and never coerce miss
 
 test("a separate metadata outage cannot prevent a valid Census profile from rendering", async () => {
   const context = vm.createContext({
+    PlacePlus,
     state: { profileCache: new Map(), geometryCache: new Map(), selectedGeoid: geoid, selectedName: "43064" },
     areaByGeoid: () => null, fetchDetailTables: async () => batch(["B01001"]),
     buildMetrics: (tables) => ({ population: tables.B01001.estimate.B01001001 })
@@ -187,6 +189,7 @@ test("a separate metadata outage cannot prevent a valid Census profile from rend
 test("fit-to-boundary zoom is above the exclusive block-group visibility threshold", () => {
   let settings;
   const context = vm.createContext({
+    PlacePlus,
     FIT_DURATION: 220, geographyForGeoid: () => ({ minZoom: 10 }),
     map: { getView: () => ({ fit: (extent, options) => { settings = options; } }) }
   });
@@ -198,6 +201,7 @@ test("fit-to-boundary zoom is above the exclusive block-group visibility thresho
 test("ordinary urban areas use saved boundaries, not an unnecessary remote request", async () => {
   const expected = { type: "FeatureCollection", features: [] };
   const context = vm.createContext({
+    PlacePlus,
     state: { geometryCache: new Map() }, areaByGeoid: () => ({ name: "Test Urban Area" }),
     loadLocalUrbanGeometry: async () => expected
   });

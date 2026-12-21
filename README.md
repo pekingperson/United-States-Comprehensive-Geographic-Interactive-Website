@@ -20,6 +20,12 @@ The national index and all 52 state breakdown files are bundled for GitHub Pages
 
 Boundary polygons use vector rendering to stay sharp while zooming. If Census Reporter tiles are unavailable or rate-limited, the overlay loads matching ACS 2024 boundaries directly from Census TIGERweb. Run `npm run test:map` for loading/projection regression checks. For a visual fallback check, serve the project locally and open `tests/boundary-fallback.html`, which deliberately uses an unavailable primary tile URL.
 
+## Explore neighborhoods and race combinations
+
+Choose **Place+** in the boundary menu to explore 945 areas across ten cities. Search for a neighborhood, select a city in the directory, or click a boundary on the map. The regular **Place** option continues to show whole cities.
+
+In **Race & ethnicity**, expand **Two or more races** to see each combination’s count and its share of both the total and multiracial populations. The [data notes](docs/place-plus.md) describe the boundaries, coverage, estimates and rebuild process.
+
 ## Run Locally
 
 Install Node.js, then run:

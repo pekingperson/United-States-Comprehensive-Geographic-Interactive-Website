@@ -1012,6 +1012,86 @@ body.panel-resizing #map {
 .race-projection-table th, .race-projection-table td { padding: 7px 4px; border-bottom: 1px solid var(--line); text-align: right; }
 .race-projection-table th:first-child { text-align: left; }
 .race-projection-table td { white-space: nowrap; }
+
+.combination-panel {
+  margin: 14px 0 8px;
+  border: 1px solid #bad8d9;
+  border-radius: 6px;
+  color: var(--ink);
+  background: #fff;
+}
+
+.combination-panel summary {
+  padding: 11px 10px;
+  border-radius: 5px;
+  color: #065c62;
+  background: #eff8f7;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.combination-panel summary:hover, .place-cities button:hover { background: #e0f2f1; }
+.combination-panel summary:focus-visible, .place-cities button:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+
+.combination-body {
+  padding: 6px 10px 10px;
+  overflow-x: auto;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.combination-body .stat-note { margin: 6px 0; }
+.combination-table th { font-weight: 600; }
+.combination-table thead { color: var(--muted); }
+.combination-table tbody th { width: 40%; overflow-wrap: anywhere; }
+.combination-table td { padding-inline: 3px; }
+.combination-more { margin: 8px 0; }
+.combination-more summary { background: var(--soft); font-weight: 600; }
+
+.place-cities {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 146px), 1fr));
+  gap: 7px;
+  margin: 16px 0 2px;
+}
+
+.place-cities button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px;
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: white;
+  color: var(--ink);
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.place-cities small {
+  color: var(--teal);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.neighborhood-location {
+  margin: 0 0 5px;
+  color: var(--teal);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.place-source .stat-note, .place-plus-home .profile-subtitle { line-height: 1.5; }
+.place-retry { border: 0; text-decoration: underline; cursor: pointer; color: var(--blue); background: transparent; }
 .race-projection-evidence { padding-left: 18px; color: var(--muted); font-size: 11px; line-height: 1.5; }
 
 .source-note {

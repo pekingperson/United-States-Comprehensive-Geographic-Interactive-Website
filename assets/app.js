@@ -1355,6 +1355,14 @@ const GEOGRAPHY_TYPES = [
     example: { geoid: "16000US3651000", name: "New York, NY" }
   },
   {
+    id: "placePlus",
+    sumlevel: "160",
+    label: "Place+",
+    plural: "places and neighborhoods",
+    minZoom: 6,
+    example: { geoid: "N3651000BK0102", name: "Williamsburg, Brooklyn" }
+  },
+  {
     id: "countySubdivision",
     sumlevel: "060",
     label: "County subdivision",
@@ -1440,7 +1448,9 @@ const GEOGRAPHY_TYPES = [
 ];
 
 const GEOGRAPHY_BY_ID = Object.fromEntries(GEOGRAPHY_TYPES.map((type) => [type.id, type]));
-const GEOGRAPHY_BY_SUMLEVEL = Object.fromEntries(GEOGRAPHY_TYPES.map((type) => [type.sumlevel, type]));
+// Place+ shares the Place tile source. Census IDs still resolve to ordinary Place.
+const GEOGRAPHY_BY_SUMLEVEL = Object.fromEntries(GEOGRAPHY_TYPES
+  .filter(type => type.id !== "placePlus").map(type => [type.sumlevel, type]));
 const APP_VARIANT = document.body?.dataset?.appVariant || "full";
 const IS_POLITICAL_VARIANT = APP_VARIANT === "political";
 const IS_NONPOLITICAL_VARIANT = APP_VARIANT === "nonpolitical";
@@ -1465,13 +1475,15 @@ const NONPOLITICAL_GEOGRAPHY_IDS = new Set([
   "zip",
   "blockGroup",
   "puma",
-  "place"
+  "place",
+  "placePlus"
 ]);
 const NONPOLITICAL_GEOGRAPHY_ORDER = [
   "urban",
   "metro",
   "csa",
   "place",
+  "placePlus",
   "state",
   "county",
   "countySubdivision",
@@ -2231,6 +2243,22 @@ const map = new ol.Map({
   })
 });
 
+const placePlus = PlacePlus.create({
+  ol, map, format, states: STATE_FIPS_TO_ABBR,
+  readJson: url => fetchJsonWithRetry(url, { cache: "force-cache" }),
+  changed: () => state.activeGeography === "placePlus" && state.activeBoundaryLayer?.changed(),
+  reportError: () => {
+    if (state.activeGeography === "placePlus") {
+      elements.count.textContent = "Some neighborhoods could not load";
+      elements.release.innerHTML = '<button type="button" class="place-retry">Retry</button>';
+      elements.release.querySelector("button").onclick = () => {
+        updateGeographyChrome();
+        placePlus.refresh();
+      };
+    }
+  }
+});
+
 window.urbanAreaApp = {
   map,
   variant: APP_VARIANT,
@@ -2250,6 +2278,7 @@ window.urbanAreaApp = {
     electionSelectionLayer,
     electionDrawLayer,
     selectedLayer,
+    neighborhoodLayer: placePlus.layer,
     urbanLayer
   },
   sources: { selectedSource, urbanSource, electionSource, electionSelectionSource, electionDrawSource },
@@ -2360,6 +2389,7 @@ function activeGeography() {
 }
 
 function geographyForGeoid(geoid) {
+  if (PlacePlus.isNeighborhood(geoid)) return GEOGRAPHY_BY_ID.placePlus;
   return GEOGRAPHY_BY_SUMLEVEL[String(geoid || "").slice(0, 3)] || GEOGRAPHY_BY_ID.urban;
 }
 
@@ -2389,6 +2419,7 @@ function displayNameFromFeature(feature) {
 
 function styleBoundaryFeature(feature) {
   const geoid = fullGeoidFromFeature(feature);
+  if (state.activeGeography === "placePlus" && placePlus.replaces(geoid)) return undefined;
   if (geoid && geoid === state.selectedGeoid) return hiddenStyle;
 
   const type = activeGeography();
@@ -2407,6 +2438,7 @@ function styleBoundaryFeature(feature) {
 }
 
 function boundaryTileLayerFor(type) {
+  if (type.id === "placePlus") return boundaryTileLayerFor(GEOGRAPHY_BY_ID.place);
   if (state.boundaryTileLayers.has(type.id)) return state.boundaryTileLayers.get(type.id);
 
   const source = CensusBoundarySource.createSource(ol, {
@@ -2429,6 +2461,21 @@ function boundaryTileLayerFor(type) {
   state.boundaryTileLayers.set(type.id, layer);
   map.addLayer(layer);
   return layer;
+}
+
+function boundaryAtPixel(pixel) {
+  const layer = visibleBoundaryLayer();
+  if (state.activeGeography === "placePlus" && state.areasVisible) {
+    const area = map.forEachFeatureAtPixel(pixel, feature => feature, {
+      layerFilter: candidate => candidate === placePlus.layer, hitTolerance: 0
+    });
+    if (area) return area;
+  }
+  return map.forEachFeatureAtPixel(pixel, feature => {
+    if (state.activeGeography === "placePlus" && placePlus.replaces(fullGeoidFromFeature(feature))) return undefined;
+    return feature;
+  }, { layerFilter: candidate => candidate === selectedLayer || candidate === layer,
+    hitTolerance: state.activeGeography === "placePlus" ? 1 : 5 });
 }
 
 function visibleBoundaryLayer() {
@@ -3845,25 +3892,28 @@ function historicalRaceRows(rows) {
     </div>`).join("");
 }
 
-function historicalRaceBody(record) {
+function historicalRaceBody(record, profile, mixed) {
   const source = CensusRaceHistory.source(record);
   const ethnicity = CensusRaceHistory.ethnicityRows(record);
   return `
     <p class="race-census-total">${number(record.total)} people counted in ${record.year}</p>
     <p class="stat-note">Race totals include Hispanic residents. Hispanic origin is shown separately below.</p>
     ${historicalRaceRows(CensusRaceHistory.rows(record))}
+    ${mixed}
     <div class="race-ethnicity-detail">
       <span class="stat-label">Ethnicity</span>
       ${ethnicity.length ? historicalRaceRows(ethnicity) : '<p class="stat-note">Hispanic-origin data is not available in this historical table.</p>'}
       ${record.meta?.ethnicitySample ? '<p class="stat-note">Hispanic origin and non-Hispanic White figures are estimates from the 5% census sample; race totals above are full counts. Percentages use the sample universe or the published sample percentages.</p>' : ""}
     </div>
-    <p class="stat-note">${record.year < 2000 ? "The modern ‘two or more races’ category began in 2000. " : ""}Categories and geographic boundaries are those used by the source for this census, not a reconstruction of today's map. Missing categories are not treated as zero.</p>
+    <p class="stat-note">${profile.neighborhood
+      ? "These neighborhood counts are estimates from blocks within the city at the time of each census. The map uses the same neighborhood boundaries for all three years."
+      : (record.year < 2000 ? "The modern ‘two or more races’ category began in 2000. " : "") + "Categories and boundaries follow the original census. Missing categories are not treated as zero."}</p>
     ${record.year < 1970 ? '<p class="stat-note">Early censuses excluded some populations and used different classifications. Hispanic-origin figures, where shown, use the source\'s historical definition. See the table notes.</p>' : ""}
     ${(record.meta?.notes || []).map((note) => `<p class="stat-note">${escapeHtml(note)}</p>`).join("")}
     <a class="race-history-source" href="${escapeHtml(source.url)}" target="_blank" rel="noreferrer">${escapeHtml(source.label)} ↗</a>`;
 }
 
-function projectedRaceBody(projection, result) {
+function projectedRaceBody(projection, result, mixed) {
   const bars = (rows) => rows.map((row) => `<div class="bar-row historical-race-row">
     <span>${escapeHtml(row.label)}</span>
     <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width:${row.share}%;background:${row.color}"></span></span>
@@ -3877,6 +3927,7 @@ function projectedRaceBody(projection, result) {
     <p class="stat-note">Based only on the ${result.censusYears.join(", ")} censuses. ${result.historicalSupport}. The map calculates this scenario independently of the Census Bureau.</p>
     <p class="stat-note">The seven race groups include Hispanic residents and add up to 100%. Hispanic origin appears separately below.</p>
     ${bars(projection.rows)}
+    ${mixed}
     <div class="race-ethnicity-detail"><span class="stat-label">Ethnicity (overlaps race above)</span>${bars(projection.ethnicity)}</div>
     <details class="race-projection-details"><summary>Scenario ranges &amp; assumptions</summary>
       <p class="stat-note">Ranges include three growth scenarios and an unchanged 2020 composition. Each end widens by 0.05 percentage points per year after 2020. These ranges have no statistical confidence level. Individual limits can add up to more or less than 100%.</p>
@@ -3907,7 +3958,8 @@ function raceChart(geoid, profile) {
     </article>`;
   }
   const projections = history.projection?.projections || [];
-  const periods = CensusRaceHistory.periods(history.records, projections);
+  const hasACS = !profile.neighborhood || !!profile.neighborhood.acs;
+  const periods = CensusRaceHistory.periods(history.records, projections).filter(value => hasACS || value !== "current");
   if (!periods.includes(history.selected)) history.selected = "current";
   const canStep = (direction) =>
     CensusRaceHistory.adjacent(history.records, history.selected, direction, projections) !== history.selected;
@@ -3915,6 +3967,7 @@ function raceChart(geoid, profile) {
   const projection = projections.find((item) => `projection:${item.year}` === history.selected);
   const currentLabel = `${profile.detail.release?.name || "Current ACS"} (estimate)`;
   const isMerged = Boolean(areaByGeoid(geoid)?.isMergedUrbanArea);
+  const mixed = RaceCombinations.control(record, projection, profile, isMerged);
   let status = "";
   if (history.status === "error") status = 'Historical data could not load. <button type="button" data-race-retry>Retry</button>';
   else if (!history.records.length) status = isMerged
@@ -3933,9 +3986,11 @@ function raceChart(geoid, profile) {
       </select>
       <button type="button" data-race-step="1" aria-label="Next census or projection" title="Next census or projection" ${canStep(1) ? "" : "disabled"}>→</button>
     </div>
-    <p class="stat-note race-section-scope">Only this section changes. Other profile statistics remain on the current ACS release.</p>
+    <p class="stat-note race-section-scope">${profile.neighborhood
+      ? "Only this chart changes. The neighborhood totals above use the 2020 Census."
+      : "Only this section changes. Other profile statistics remain on the current ACS release."}</p>
     <div class="race-history-body" aria-live="polite" aria-atomic="true">
-      ${projection ? projectedRaceBody(projection, history.projection) : record ? historicalRaceBody(record) : `<p class="stat-note">Hispanic residents are shown separately from the non-Hispanic race categories.</p>${currentRaceRows(profile.metrics.race)}`}
+      ${projection ? projectedRaceBody(projection, history.projection, mixed) : record ? historicalRaceBody(record, profile, mixed) : `<p class="stat-note">${profile.neighborhood ? "Estimated from ACS block groups using 2020 population weights. " : ""}Hispanic residents are shown separately from the non-Hispanic race categories.</p>${currentRaceRows(profile.metrics.race)}${mixed}`}
     </div>
     <p class="stat-note race-history-status" role="status">${status}</p>
     <p class="stat-note race-projection-status" role="status">${projectionStatus}</p>
@@ -3945,6 +4000,7 @@ function raceChart(geoid, profile) {
 function bindRaceHistory(geoid, profile) {
   const section = document.querySelector("#profile-race");
   if (!section || section.dataset.geoid !== geoid) return;
+  RaceCombinations.bind(section, geoid, raceHistoryState(geoid), profile);
   section.querySelectorAll("[data-race-step]").forEach((button) => button.addEventListener("click", () => {
     const history = raceHistoryState(geoid);
     history.selected = CensusRaceHistory.adjacent(history.records, history.selected, Number(button.dataset.raceStep), history.projection?.projections || []);
@@ -3974,7 +4030,8 @@ async function loadRaceHistory(geoid, profile) {
   history.status = "loading";
   refreshRaceHistory(geoid, profile);
   try {
-    history.records = areaByGeoid(geoid)?.isMergedUrbanArea ? [] : await CensusRaceHistory.load(geoid);
+    history.records = profile.neighborhood ? profile.neighborhood.records.map(CensusRaceHistory.decode)
+      : areaByGeoid(geoid)?.isMergedUrbanArea ? [] : await CensusRaceHistory.load(geoid);
     history.selected = history.records.some((record) => record.year === 2020) ? "2020" : "current";
     history.status = "ready";
   } catch {
@@ -4478,6 +4535,7 @@ function localUrbanProfile(geoid, area) {
     ? `${state.index?.release?.name || "Census Reporter latest ACS"} - local merged calculation`
     : state.index?.release?.name || "Census Reporter latest ACS";
   return {
+    componentGeoids: area.isMergedUrbanArea ? area.componentGeoids : null,
     metadata: {
       display_name: area.name,
       simple_name: area.name.replace(/ Urban Area$/i, ""),
@@ -4578,6 +4636,11 @@ async function fetchDetailTables(geoid) {
 
 async function loadProfile(geoid) {
   if (state.profileCache.has(geoid)) return state.profileCache.get(geoid);
+  if (PlacePlus.isNeighborhood(geoid)) {
+    const profile = neighborhoodProfile(await placePlus.area(geoid));
+    state.profileCache.set(geoid, profile);
+    return profile;
+  }
 
   const indexArea = areaByGeoid(geoid);
   if (indexArea?.isMergedUrbanArea) {
@@ -6031,6 +6094,12 @@ async function loadLocalUrbanGeometry(geoid) {
 }
 
 async function loadDetailedGeometry(geoid) {
+  if (PlacePlus.isNeighborhood(geoid)) {
+    const { feature, profile } = await placePlus.area(geoid);
+    return { type: "FeatureCollection", features: [
+      { ...feature, properties: { ...feature.properties, display_name: profile.name } }
+    ] };
+  }
   if (state.geometryCache.has(geoid)) return state.geometryCache.get(geoid);
 
   const indexArea = areaByGeoid(geoid);
@@ -6083,7 +6152,7 @@ function fitGeoidFeature(geoid, feature) {
 
   map.getView().fit(extent, {
     padding: [70, 70, 70, 70],
-    maxZoom: geoid === "01000US" ? 4 : Math.max(10, geographyForGeoid(geoid).minZoom + 1),
+    maxZoom: PlacePlus.isNeighborhood(geoid) ? 14 : geoid === "01000US" ? 4 : Math.max(10, geographyForGeoid(geoid).minZoom + 1),
     duration: FIT_DURATION
   });
 }
@@ -6115,7 +6184,110 @@ async function showSelectedGeometry(geoid, options = {}) {
   }
 }
 
+function neighborhoodProfile({ city, profile }) {
+  const data = {};
+  for (const [column, value] of Object.entries(profile.acs || {})) {
+    const table = column.slice(0, 6);
+    data[table] ??= { estimate: {} };
+    data[table].estimate[column] = value;
+  }
+  const metrics = buildMetrics(data);
+  return {
+    city, neighborhood: profile, metrics,
+    metadata: { display_name: profile.name, aland: profile.land },
+    detail: { release: { id: "acs2024_5yr", name: "ACS 2024 5-year" } }
+  };
+}
+
+function renderNeighborhoodProfile(geoid, profile) {
+  const { city, neighborhood: area, metrics } = profile;
+  const land = area.land / SQUARE_METERS_PER_SQUARE_MILE;
+  const location = [area.borough, city.name, city.state].filter(Boolean).join(", ");
+  const summary = area.acs ? [
+    ["Per capita income", metrics.perCapitaIncome, currency],
+    ["Bachelor's degree or higher", metrics.bachelorsRate, pct],
+    ["High school graduate or higher", metrics.highSchoolRate, pct],
+    ["Language other than English at home", metrics.nonEnglishRate, pct]
+  ].filter(([, value]) => value != null) : [];
+  elements.profile.innerHTML = `
+    <div class="profile-header neighborhood-profile">
+      <p class="neighborhood-location">${escapeHtml(location)} · Place+</p>
+      <h2>${escapeHtml(area.name)}</h2>
+      <p class="profile-subtitle">2020 Census · ${number(area.blocks)} census blocks</p>
+      ${area.note ? `<p class="stat-note">${escapeHtml(area.note)}</p>` : ""}
+      <div class="headline-grid">
+        ${stat("Population", area.blocks ? number(area.population) : "Unavailable")}
+        ${stat("Density", land ? number(area.population / land) + " / sq mi" : "Unavailable")}
+        ${stat("Housing units", area.blocks ? number(area.units) : "Unavailable")}
+        ${stat("Land area", land ? decimal(land, 2) + " sq mi" : "Unavailable")}
+      </div>
+      <div class="profile-actions">
+        <button id="fit-selected" type="button">${escapeHtml(tr("Fit on map"))}</button>
+        <button type="button" data-geoid="${PlacePlus.fullId(city.code)}" data-name="${escapeHtml(city.name)}">All of ${escapeHtml(city.name)}</button>
+      </div>
+    </div>
+    ${area.blocks ? `<section class="section" id="profile-race" data-geoid="${escapeHtml(geoid)}">${raceChart(geoid, profile)}</section>`
+      : '<section class="section"><p class="stat-note">No 2020 census block was assigned to this area. Separate population and race counts are unavailable.</p></section>'}
+    ${summary.length ? `<section class="section">
+      <h3>Community estimates</h3>
+      <div class="stat-grid">${summary.map(([label, value, format]) => stat(label, format(value))).join("")}</div>
+      <p class="stat-note">Approximate ACS 2020–2024 values weighted by the share of each block group’s 2020 population in this neighborhood.</p>
+    </section>` : ""}
+    <section class="section place-source">
+      <h3>About these boundaries</h3>
+      <a class="race-history-source" href="${escapeHtml(city.href)}" target="_blank" rel="noreferrer">${escapeHtml(city.source)} ↗</a>
+      <p class="stat-note">Neighborhood names and edges vary by source. ${city.key === "nyc"
+        ? "The 2020 totals use the city’s tract assignments. Earlier totals use census block locations."
+        : "The map assigns each city census block to a neighborhood using the block’s internal point."}
+        ${area.nearest ? `Blocks containing ${number(area.nearest)} residents fell outside mapped areas in 2020 and were assigned to this nearby area.` : ""}
+        Totals can differ from other local reports.</p>
+    </section>`;
+  document.querySelector("#fit-selected")?.addEventListener("click", () => fitSelectedArea(geoid));
+  if (!area.blocks) return;
+  bindRaceHistory(geoid, profile);
+  loadRaceHistory(geoid, profile);
+}
+
+function renderPlaceDirectory(city) {
+  const list = city ? city.areas.map(area => ({
+    full_geoid: area.id, full_name: area.name,
+    meta: [area.borough, area.population ? number(area.population) + " residents" : "No population recorded"].filter(Boolean).join(" · ")
+  })) : [...placePlus.cities.entries()].map(([id, item]) => ({
+    full_geoid: id, full_name: `${item.name}, ${item.state}`, meta: item.areas.length + " areas · " + item.source
+  }));
+  elements.listTitle.textContent = city ? city.name + " neighborhoods" : "Explore by neighborhood";
+  if (!list.length) {
+    elements.list.innerHTML = '<p class="list-hint" role="status">Loading neighborhood directory…</p>';
+    return;
+  }
+  renderSearchResults(list);
+}
+
+function placePlusHome() {
+  const cities = [...placePlus.cities.values()];
+  elements.profile.innerHTML = `<div class="profile-header place-plus-home">
+    <h2>Explore neighborhoods</h2>
+    <p class="profile-subtitle">Choose a city to see its neighborhoods or search any U.S. place. Numbers show how many areas each city has.</p>
+    <div class="place-cities">${cities.map(city => `
+      <button type="button" data-geoid="${PlacePlus.fullId(city.code)}" data-name="${escapeHtml(city.name)}">
+        <span>${escapeHtml(city.name)}${city.key === "dc" ? ", DC" : ""}</span><small>${city.areas.length}</small>
+      </button>`).join("")}</div></div>`;
+}
+
+function updatePlaceDirectory() {
+  placePlus.index().then(() => {
+    if (state.activeGeography !== "placePlus") return;
+    if (!state.selectedGeoid) renderHomeProfile();
+    renderList();
+  }).catch(() => {
+    if (state.activeGeography !== "placePlus") return;
+    elements.list.innerHTML = '<p class="list-hint">Neighborhoods could not load. <button type="button" data-place-retry>Retry</button></p>';
+    elements.list.querySelector("[data-place-retry]").onclick = updatePlaceDirectory;
+  });
+}
+
 function renderProfile(geoid, profile, extras = {}) {
+  if (profile.neighborhood) return renderNeighborhoodProfile(geoid, profile);
   const indexArea = areaByGeoid(geoid);
   const metadata = profile.metadata;
   const metrics = profile.metrics;
@@ -6140,6 +6312,7 @@ function renderProfile(geoid, profile, extras = {}) {
         <button id="show-full-profile" type="button">${escapeHtml(tr("Full profile and charts"))}</button>
         <a href="${crUrl}" target="_blank" rel="noreferrer">${escapeHtml(tr("Open Census Reporter"))}</a>
       `;
+  const splitCity = state.activeGeography === "placePlus" && placePlus.cities.get(geoid);
   const mergedComponents = isMergedUrbanArea
     ? `
       <section class="section">
@@ -6185,6 +6358,8 @@ function renderProfile(geoid, profile, extras = {}) {
       </div>
     </div>
 
+    ${splitCity ? `<div class="section"><p class="stat-note">Explore ${splitCity.areas.length} areas on the map or
+      <a href="#area-list" data-view-neighborhoods>browse the neighborhood directory</a>.</p></div>` : ""}
     ${mergedComponents}
 
     <section class="section">
@@ -6252,6 +6427,7 @@ function renderHomeProfile() {
     return;
   }
   const type = activeGeography();
+  if (type.id === "placePlus") return placePlusHome();
   const overlay = OPPORTUNITY_BY_ID[state.opportunityOverlay] || state.policyOverlayById.get(state.opportunityOverlay) || null;
   const overlayLabel = overlay?.title || tr("Off");
   const release = state.index?.release?.name || "Census Reporter latest ACS";
@@ -6296,6 +6472,11 @@ function renderLoading(area) {
 }
 
 function renderError(geoid, error) {
+  if (PlacePlus.isNeighborhood(geoid)) {
+    elements.profile.innerHTML = '<div class="error-state"><h2>Neighborhood unavailable</h2><p>Check the link or retry loading the local data.</p><button type="button">Retry</button></div>';
+    elements.profile.querySelector("button").onclick = () => selectArea(geoid);
+    return;
+  }
   elements.profile.innerHTML = `
     <div class="error-state">
       <h2>${escapeHtml(tr("Profile could not load"))}</h2>
@@ -6340,8 +6521,14 @@ async function selectArea(geoid, options = {}) {
     deselectArea({ skipHash: true });
     return;
   }
-  if (type.id !== state.activeGeography) {
+  const inPlacePlus = state.activeGeography === "placePlus" && type.id === "place";
+  if (type.id !== state.activeGeography && !inPlacePlus) {
     setActiveGeography(type.id, { keepSelection: true });
+  }
+  if (state.activeGeography === "placePlus") {
+    clearTimeout(searchDebounce);
+    elements.search.value = "";
+    hideInlineSearchResults();
   }
 
   const previousSelectedName = state.selectedGeoid === geoid ? state.selectedName : "";
@@ -6355,13 +6542,27 @@ async function selectArea(geoid, options = {}) {
   renderList();
 
   if (!options.skipHash) {
-    window.location.hash = `profile/${geoid}`;
+    window.location.hash = `profile/${geoid}${inPlacePlus ? "/place-plus" : ""}`;
   }
 
   const area = areaByGeoid(geoid) || { name: state.selectedName || geoid };
   renderLoading(area);
 
-  showSelectedGeometry(geoid, { fit: options.fit !== false });
+  if (inPlacePlus) {
+    // A whole-city search should frame its neighborhoods without covering them
+    // with a second selectable polygon or zooming out to offshore islands.
+    placePlus.index().then(() => {
+      if (state.selectedGeoid !== geoid || state.activeGeography !== "placePlus") return;
+      const city = placePlus.cities.get(geoid);
+      if (!city) return showSelectedGeometry(geoid, { fit: options.fit !== false });
+      if (options.fit !== false) placePlus.fit(city);
+      return placePlus.loadCity(city);
+    }).catch(() => {
+      if (state.selectedGeoid === geoid) showSelectedGeometry(geoid, { fit: options.fit !== false });
+    });
+  } else {
+    showSelectedGeometry(geoid, { fit: options.fit !== false });
+  }
 
   let profile;
   try {
@@ -6372,6 +6573,8 @@ async function selectArea(geoid, options = {}) {
   }
   if (state.selectedGeoid !== geoid) return;
   renderProfile(geoid, profile);
+  if (state.activeGeography === "placePlus") elements.profile.scrollIntoView({ block: "start" });
+  if (profile.neighborhood) return;
   try {
     const extras = await loadGeographyExtras(geoid, profile);
     if (state.selectedGeoid === geoid) renderProfile(geoid, profile, extras);
@@ -6384,6 +6587,7 @@ async function selectArea(geoid, options = {}) {
 }
 
 async function fitSelectedArea(geoid) {
+  if (state.activeGeography === "placePlus" && placePlus.cities.has(geoid)) return placePlus.fit(placePlus.cities.get(geoid));
   let feature = selectedSource.getFeatures()[0];
   if (!feature || state.selectedGeoid !== geoid) {
     feature = await showSelectedGeometry(geoid, { fit: false });
@@ -6468,6 +6672,7 @@ function geographySearchQueries(query) {
 
 async function searchGeographies(query) {
   const type = activeGeography();
+  if (type.id === "placePlus") return placePlus.results(query);
   const key = searchResultKey(type, query);
   if (state.searchCache.has(key)) return state.searchCache.get(key);
 
@@ -6485,6 +6690,11 @@ async function searchGeographies(query) {
 }
 
 function renderSearchPrompt() {
+  if (state.activeGeography === "placePlus") {
+    const selected = state.selectedGeoid;
+    const parent = PlacePlus.isNeighborhood(selected) ? PlacePlus.fullId(selected.slice(1, 8)) : selected;
+    return renderPlaceDirectory(placePlus.cities.get(parent));
+  }
   const type = activeGeography();
   const example = exampleForType(type);
   const typeLabel = lowerUiText(translatedTypeLabel(type));
@@ -6509,7 +6719,7 @@ function renderSearchResults(results) {
       (area) => `
       <button type="button" data-geoid="${area.full_geoid}" data-name="${escapeHtml(area.full_name)}" class="${area.full_geoid === state.selectedGeoid ? "active" : ""}">
         <span class="area-name">${escapeHtml(area.full_name)}</span>
-        <span class="area-meta">${escapeHtml(area.full_geoid)}</span>
+        <span class="area-meta">${escapeHtml(area.meta || area.full_geoid)}</span>
       </button>
     `
     )
@@ -6528,7 +6738,7 @@ function remoteSearchResultHtml(results) {
       (area) => `
       <button type="button" data-geoid="${area.full_geoid}" data-name="${escapeHtml(area.full_name)}" class="${area.full_geoid === state.selectedGeoid ? "active" : ""}">
         <span class="area-name">${escapeHtml(area.full_name)}</span>
-        <span class="area-meta">${escapeHtml(area.full_geoid)}</span>
+        <span class="area-meta">${escapeHtml(area.meta || area.full_geoid)}</span>
       </button>
     `
     )
@@ -6626,6 +6836,7 @@ function scheduleSearch() {
         setInlineSearchResults(remoteSearchResultHtml(results));
       }
     } catch (error) {
+      if (elements.search.value.trim() !== query || activeGeography().id !== typeId) return;
       elements.list.innerHTML = `<p class="list-hint">${escapeHtml(tr("Search failed: {message}", { message: error.message }))}</p>`;
       setInlineSearchResults(`<p class="list-hint">${escapeHtml(tr("Search failed: {message}", { message: error.message }))}</p>`);
     }
@@ -6654,6 +6865,12 @@ function populateFinderControls() {
 
 function updateFinderControls() {
   const type = activeGeography();
+  if (type.id === "placePlus") {
+    elements.finder.hidden = true;
+    elements.search.placeholder = "Search neighborhoods, cities, or places";
+    elements.search.previousElementSibling.textContent = "Find a place or neighborhood";
+    return;
+  }
   const translatedLabel = translatedTypeLabel(type);
   const translatedPlural = translatedTypePlural(type);
   if (!HAS_MOVE_FINDER) {
@@ -6996,7 +7213,7 @@ function updateGeographyChrome() {
   elements.count.textContent = type.local
     ? tr("{count} urban areas", { count: number(state.index?.count) })
     : tr("Showing {plural}", { plural: translatedPlural });
-  elements.release.textContent = state.index?.release?.name || "";
+  elements.release.textContent = type.id === "placePlus" ? "Census + ACS" : state.index?.release?.name || "";
   elements.toggleAreas.textContent = type.local ? tr("Areas") : tr("Boundaries");
   updateFinderControls();
 }
@@ -7027,8 +7244,16 @@ function setActiveGeography(id, options = {}) {
   const next = geographyById(id);
   const previousLayer = visibleBoundaryLayer();
 
+  if (next.id === "placePlus" || state.activeGeography === "placePlus") {
+    clearTimeout(searchDebounce);
+    elements.search.value = "";
+    hideInlineSearchResults();
+    elements.hover.hidden = true;
+  }
   state.activeGeography = next.id;
   previousLayer?.setVisible(false);
+  placePlus.setVisible(next.id === "placePlus" && state.areasVisible);
+  if (next.id === "placePlus") updatePlaceDirectory();
 
   if (next.local) {
     state.activeBoundaryLayer = null;
@@ -7038,6 +7263,7 @@ function setActiveGeography(id, options = {}) {
     urbanLayer.setVisible(false);
     state.activeBoundaryLayer = boundaryTileLayerFor(next);
     state.activeBoundaryLayer.setVisible(state.areasVisible);
+    if (state.activeBoundaryLayer === previousLayer) state.activeBoundaryLayer.changed();
     if (next.id === "congressional") {
       loadCongressData()
         .then(() => state.activeBoundaryLayer?.changed())
@@ -7258,12 +7484,7 @@ map.on("singleclick", (event) => {
     return;
   }
 
-  const boundaryLayer = visibleBoundaryLayer();
-  const feature = map.forEachFeatureAtPixel(
-    event.pixel,
-    (item) => item,
-    { layerFilter: (layer) => layer === selectedLayer || layer === boundaryLayer, hitTolerance: 5 }
-  );
+  const feature = boundaryAtPixel(event.pixel);
 
   if (feature) {
     selectArea(fullGeoidFromFeature(feature), { fit: false, name: displayNameFromFeature(feature) });
@@ -7296,12 +7517,7 @@ map.on("pointermove", (event) => {
 
   if (renderAncestryHover(event)) return;
 
-  const boundaryLayer = visibleBoundaryLayer();
-  const feature = map.forEachFeatureAtPixel(
-    event.pixel,
-    (item) => item,
-    { layerFilter: (layer) => layer === selectedLayer || layer === boundaryLayer, hitTolerance: 5 }
-  );
+  const feature = boundaryAtPixel(event.pixel);
 
   map.getTargetElement().style.cursor = feature ? "pointer" : "";
 
@@ -7312,9 +7528,10 @@ map.on("pointermove", (event) => {
 
   const geoid = fullGeoidFromFeature(feature);
   const area = areaByGeoid(geoid);
+  const population = feature.get("population") ?? area?.metrics?.population;
   const hoverMeta =
-    area?.metrics?.population != null
-      ? tr("{count} people - click for profile", { count: number(area.metrics.population) })
+    population != null
+      ? tr("{count} people - click for profile", { count: number(population) })
       : tr("{geoid} - click for profile", { geoid });
   elements.hover.innerHTML = `
     <strong>${escapeHtml(area?.name || displayNameFromFeature(feature))}</strong>
@@ -7326,12 +7543,14 @@ map.on("pointermove", (event) => {
 });
 
 map.on("moveend", () => {
+  if (state.activeGeography === "placePlus") placePlus.refresh();
   if (state.baseMap === "google3d") syncGoogle3dCamera(0.25);
   if (isElectionActive()) updateElectionVisibleStates().catch(() => {});
 });
 
 function selectButtonGeography(button) {
-  if (button) selectArea(button.dataset.geoid, { name: button.dataset.name || "" });
+  if (!button) return;
+  selectArea(button.dataset.geoid, { name: button.dataset.name || "" });
 }
 
 function handleGeographyListClick(event) {
@@ -7350,6 +7569,14 @@ elements.search.addEventListener("keydown", (event) => {
 });
 elements.searchResults?.addEventListener("click", handleGeographyListClick);
 elements.list.addEventListener("click", handleGeographyListClick);
+elements.profile.addEventListener("click", (event) => {
+  if (event.target.closest("[data-view-neighborhoods]")) {
+    event.preventDefault();
+    elements.list.scrollIntoView({ block: "start" });
+    return;
+  }
+  if (state.activeGeography === "placePlus") handleGeographyListClick(event);
+});
 elements.geography.addEventListener("change", () => setActiveGeography(elements.geography.value));
 elements.opportunity.addEventListener("change", () => setOpportunityOverlay(elements.opportunity.value));
 elements.election.addEventListener("change", () => setElectionOverlay(elements.election.value));
@@ -7378,17 +7605,26 @@ elements.toggleDots.addEventListener("click", () => {
 elements.toggleAreas.addEventListener("click", () => {
   state.areasVisible = !state.areasVisible;
   visibleBoundaryLayer()?.setVisible(state.areasVisible);
+  placePlus.setVisible(state.activeGeography === "placePlus" && state.areasVisible);
   elements.toggleAreas.setAttribute("aria-pressed", String(state.areasVisible));
   if (!state.selectedGeoid) renderHomeProfile();
 });
 
+function openProfileHash() {
+  const match = window.location.hash.match(/^#profile\/(\d{5}US[A-Za-z0-9]*|N\d{7}[A-Z0-9]+)(\/place-plus)?$/);
+  if (!match) return false;
+  const geoid = match[1];
+  const place = geoid.startsWith("16000US");
+  const plus = PlacePlus.isNeighborhood(geoid) || (place && !!match[2]);
+  if (plus && !isGeographyAllowed(GEOGRAPHY_BY_ID.placePlus)) return false;
+  const change = place && (state.activeGeography === "placePlus") !== plus;
+  if (change) setActiveGeography(plus ? "placePlus" : "place", { keepSelection: true });
+  if (change || geoid !== state.selectedGeoid) selectArea(geoid, { skipHash: true, fit: true });
+  return true;
+}
+
 window.addEventListener("hashchange", () => {
-  const match = window.location.hash.match(/^#profile\/(\d{5}US[A-Za-z0-9]*)$/);
-  if (match && match[1] !== state.selectedGeoid) {
-    selectArea(match[1], { skipHash: true, fit: true });
-  } else if (!match && state.selectedGeoid) {
-    deselectArea({ skipHash: true });
-  }
+  if (!openProfileHash() && state.selectedGeoid) deselectArea({ skipHash: true });
 });
 window.addEventListener("resize", () => {
   const preferred = Number(localStorage.getItem("censusMapPanelWidth") || state.panelWidth || PANEL_DEFAULT_WIDTH);
@@ -7439,9 +7675,7 @@ async function init() {
   else updateGeographyChrome();
   if (activeGeography().local) setTimeout(loadBoundaryOverlay, 0);
 
-  const match = window.location.hash.match(/^#profile\/(\d{5}US[A-Za-z0-9]*)$/);
-  if (match) selectArea(match[1], { skipHash: true, fit: true });
-  else {
+  if (!openProfileHash()) {
     renderHomeProfile();
     renderList();
   }

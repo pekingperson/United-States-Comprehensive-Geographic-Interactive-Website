@@ -134,10 +134,12 @@ function profileSetup(load = async () => [history.decode(sample)], merged = fals
   const section = { dataset: { geoid }, innerHTML: "",
     querySelectorAll: () => [-1, 1].map((step) => ({ dataset: { raceStep: String(step) },
       addEventListener: (_, callback) => { listeners[step] = callback; } })),
-    querySelector: (selector) => ({ addEventListener: (_, callback) => { listeners[selector] = callback; }, focus: () => {} }) };
+    querySelector: (selector) => selector === "[data-combinations]" ? null :
+      ({ addEventListener: (_, callback) => { listeners[selector] = callback; }, focus: () => {} }) };
   const context = vm.createContext({
     state: { selectedGeoid: geoid, raceHistory: new Map() }, CensusRaceHistory: { ...history, load },
     CensusRaceProjections: projectionApi,
+    RaceCombinations: require("../assets/race-combinations.js"),
     document: { querySelector: (selector) => { assert.equal(selector, "#profile-race"); return section; } },
     areaByGeoid: () => merged ? { isMergedUrbanArea: true } : null,
     escapeHtml: (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),

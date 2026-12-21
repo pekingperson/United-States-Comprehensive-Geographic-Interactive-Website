@@ -1,7 +1,7 @@
 import { cp, mkdir, rm } from "node:fs/promises";
 
 const output = "dist";
-const entries = ["index.html", "political-map.html", "assets", "data", "docs"];
+const entries = ["index.html", "nonpolitical-map.html", "political-map.html", "assets", "data", "docs"];
 
 await rm(output, { recursive: true, force: true });
 await mkdir(output, { recursive: true });
