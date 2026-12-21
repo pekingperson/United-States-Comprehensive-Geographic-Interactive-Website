@@ -139,16 +139,37 @@ function profileSetup(load = async () => [history.decode(sample)], merged = fals
   return { context, section, listeners, profile: { detail: { release: { name: "ACS 2024 5-year" } }, metrics: { race: {} } } };
 }
 
-test("year controls update only the race section and survive later profile renders", async () => {
+test("the race card opens on 2020 and keeps an explicit ACS choice across profile renders", async () => {
   const { context, section, listeners, profile } = profileSetup();
-  await context.loadRaceHistory(geoid, profile);
-  assert.match(section.innerHTML, /CURRENT ACS CHART/);
-  listeners[-1]();
+  assert.doesNotMatch(context.raceChart(geoid, profile), /CURRENT ACS CHART/);
+  const loading = context.loadRaceHistory(geoid, profile);
+  assert.match(section.innerHTML, /Loading historical censuses/);
+  assert.doesNotMatch(section.innerHTML, /CURRENT ACS CHART/);
+  await loading;
   assert.equal(context.raceHistoryState(geoid).selected, "2020");
+  assert.match(section.innerHTML, /value="2020" selected>2020 Census/);
   assert.match(section.innerHTML, /100 people counted in 2020/);
-  assert.match(context.raceChart(geoid, profile), /value="2020" selected/);
-  listeners[1]();
+  assert.match(section.innerHTML, /ACS 2024 5-year \(estimate\)/);
+  listeners["[data-race-year]"]({ target: { value: "current" } });
   assert.match(section.innerHTML, /CURRENT ACS CHART/);
+  await context.loadRaceHistory(geoid, profile);
+  assert.match(context.raceChart(geoid, profile), /value="current" selected/);
+  listeners[-1]();
+  assert.match(section.innerHTML, /100 people counted in 2020/);
+});
+
+test("profiles without 2020 default to ACS and retain any older census options", async () => {
+  for (const records of [[], [history.decode([2010, "sf2010", ...sample.slice(2)])]]) {
+    const { context, section, listeners, profile } = profileSetup(async () => records);
+    await context.loadRaceHistory(geoid, profile);
+    assert.match(section.innerHTML, /value="current" selected/);
+    assert.match(section.innerHTML, /CURRENT ACS CHART/);
+    assert.doesNotMatch(section.innerHTML, /value="2020"/);
+    if (records.length) {
+      listeners[-1]();
+      assert.match(section.innerHTML, /100 people counted in 2010/);
+    }
+  }
 });
 
 test("late history responses cannot overwrite a different geography", async () => {
@@ -167,16 +188,21 @@ test("late history responses cannot overwrite a different geography", async () =
 
 test("load errors preserve current ACS and expose retry; merged areas never use one component's history", async () => {
   let calls = 0;
-  const failed = profileSetup(async () => { calls += 1; throw new Error("Offline"); });
+  const failed = profileSetup(async () => {
+    if (++calls === 1) throw new Error("Offline");
+    return [history.decode(sample)];
+  });
   await failed.context.loadRaceHistory(geoid, failed.profile);
   assert.match(failed.section.innerHTML, /CURRENT ACS CHART/);
   assert.match(failed.section.innerHTML, /data-race-retry/);
-  await failed.context.loadRaceHistory(geoid, failed.profile);
+  await failed.listeners["[data-race-retry]"]();
   assert.equal(calls, 2);
+  assert.match(failed.section.innerHTML, /100 people counted in 2020/);
   const merged = profileSetup(async () => { throw new Error("Should not fetch"); }, true);
   await merged.context.loadRaceHistory(geoid, merged.profile);
   assert.equal(merged.context.raceHistoryState(geoid).status, "ready");
   assert.match(merged.section.innerHTML, /custom merged urban boundary/);
+  assert.match(merged.section.innerHTML, /CURRENT ACS CHART/);
 });
 
 test("future arrows stay in the race card, label projections, stop at 2100 and return to actual data", async () => {
@@ -187,6 +213,8 @@ test("future arrows stay in the race card, label projections, stop at 2100 and r
     { load: async () => ({}), build: () => result });
   await context.loadRaceHistory(geoid, profile);
   assert.match(section.innerHTML, /value="projection:2030"/);
+  assert.match(section.innerHTML, /value="2020" selected/);
+  listeners[1]();
   assert.match(section.innerHTML, /CURRENT ACS CHART/);
   for (const year of projections.YEARS) {
     listeners[1]();
@@ -208,12 +236,13 @@ test("projection failures cannot erase actual charts and can be retried independ
   let broken = true;
   const fixture = profileSetup(undefined, false, { ...projections, load: async () => { if (broken) throw new Error("Offline"); return null; } });
   await fixture.context.loadRaceHistory(geoid, fixture.profile);
-  assert.match(fixture.section.innerHTML, /CURRENT ACS CHART/);
-  assert.match(fixture.section.innerHTML, /data-projection-retry/);
-  fixture.listeners[-1]();
   assert.match(fixture.section.innerHTML, /100 people counted in 2020/);
+  assert.match(fixture.section.innerHTML, /data-projection-retry/);
+  fixture.listeners[1]();
+  assert.match(fixture.section.innerHTML, /CURRENT ACS CHART/);
   broken = false;
   await fixture.context.loadRaceProjections(geoid, fixture.profile);
+  assert.match(fixture.section.innerHTML, /value="current" selected/);
   assert.equal(fixture.context.raceHistoryState(geoid).projectionStatus, "ready");
   assert.doesNotMatch(fixture.section.innerHTML, /data-projection-retry/);
 });

@@ -3830,7 +3830,7 @@ function currentRaceRows(race) {
 
 function raceHistoryState(geoid) {
   if (!state.raceHistory.has(geoid)) {
-    state.raceHistory.set(geoid, { selected: "current", records: [], status: "idle",
+    state.raceHistory.set(geoid, { selected: null, records: [], status: "idle",
       projectionStatus: "idle", projection: null });
   }
   return state.raceHistory.get(geoid);
@@ -3910,6 +3910,13 @@ function projectedRaceBody(projection, result) {
 
 function raceChart(geoid, profile) {
   const history = raceHistoryState(geoid);
+  const label = `<span class="chart-label">${escapeHtml(tr("Race & ethnicity"))}</span>`;
+  if (history.status === "idle" || history.status === "loading") {
+    return `<article class="mini-chart race-history-chart">
+      ${label}
+      <p class="stat-note race-history-status" role="status">Loading historical censuses…</p>
+    </article>`;
+  }
   const projections = history.projection?.projections || [];
   const periods = CensusRaceHistory.periods(history.records, projections);
   if (!periods.includes(history.selected)) history.selected = "current";
@@ -3919,8 +3926,7 @@ function raceChart(geoid, profile) {
   const currentLabel = `${profile.detail.release?.name || "Current ACS"} (estimate)`;
   const isMerged = Boolean(areaByGeoid(geoid)?.isMergedUrbanArea);
   let status = "";
-  if (history.status === "idle" || history.status === "loading") status = "Loading historical censuses…";
-  else if (history.status === "error") status = 'Historical data could not load. <button type="button" data-race-retry>Retry</button>';
+  if (history.status === "error") status = 'Historical data could not load. <button type="button" data-race-retry>Retry</button>';
   else if (!history.records.length) status = isMerged
     ? "Historical counts are not combined for this custom merged urban boundary."
     : "No matching historical record is included for this geography. Historical coverage varies by boundary type and census.";
@@ -3931,7 +3937,7 @@ function raceChart(geoid, profile) {
   else if (history.projection?.available) projectionStatus = "Projections available for 2030–2100. Use the forward arrow or year selector. These are conditional scenarios, not official Census forecasts.";
   else if (history.projection) projectionStatus = `Projections unavailable: ${escapeHtml(history.projection.reason)}`;
   return `<article class="mini-chart race-history-chart">
-    <span class="chart-label">${escapeHtml(tr("Race & ethnicity"))}</span>
+    ${label}
     <div class="race-year-controls" role="group" aria-label="Race and ethnicity census year">
       <button type="button" data-race-step="-1" aria-label="Previous census or projection" title="Previous census or projection" ${selectedIndex <= 0 ? "disabled" : ""}>←</button>
       <select aria-label="Race and ethnicity census" data-race-year>
@@ -4000,6 +4006,7 @@ async function loadRaceHistory(geoid, profile) {
   refreshRaceHistory(geoid, profile);
   try {
     history.records = areaByGeoid(geoid)?.isMergedUrbanArea ? [] : await CensusRaceHistory.load(geoid);
+    history.selected = history.records.some((record) => record.year === 2020) ? "2020" : "current";
     history.status = "ready";
   } catch {
     history.status = "error";
