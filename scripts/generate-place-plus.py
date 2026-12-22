@@ -183,7 +183,7 @@ def acs_metrics(items):
                 item["combinations"]["acs"] = np.round(combos, 6).tolist()
 
 
-def generate_state(abbr):
+def neighborhood_index(abbr):
     cities = [c for c in CITIES if c["state"].lower() == abbr]
     codes = {c["code"][2:].encode(): c["key"] for c in cities}
     profiles, trees = {}, {}
@@ -196,23 +196,34 @@ def generate_state(abbr):
         trees[key] = shp.STRtree(shapes)
         city["bounds"] = [round(n, 5) for n in shp.total_bounds(shapes)]
         profiles[key] = items
+    nta_index = {item["nta"]: i for i, item in enumerate(profiles.get("nyc", []))}
+
+    def locate(year, key, lon, lat, group):
+        pos = nta_index.get(nta.get(group[:11])) if key == "nyc" and year == 2020 else None
+        nearest = False
+        if pos is None:
+            tree = trees[key]
+            point = shp.Point(lon, lat)
+            hits = tree.query(point, predicate="intersects")
+            nearest = not len(hits)
+            pos = tree.nearest(point) if nearest else min(hits)
+        item = profiles[key][pos]
+        return item, nearest
+
+    return cities, codes, profiles, locate
+
+
+def generate_state(abbr):
+    cities, codes, profiles, locate = neighborhood_index(abbr)
+    for items in profiles.values():
         for item in items:
             item.update(sums={year: np.zeros(67, dtype=np.int64) for year in YEARS},
                         groups=defaultdict(int), land=0, units=0, blocks=0, nearest=0)
-    nta_index = {item["nta"]: i for i, item in enumerate(profiles.get("nyc", []))}
     for year in YEARS:
         for (key, lon, lat, land, units, group), values in block_rows(year, abbr, codes):
             if not values[0] and year != 2020:
                 continue
-            pos = nta_index.get(nta.get(group[:11])) if key == "nyc" and year == 2020 else None
-            nearest = False
-            if pos is None:
-                tree = trees[key]
-                point = shp.Point(lon, lat)
-                hits = tree.query(point, predicate="intersects")
-                nearest = not len(hits)
-                pos = tree.nearest(point) if nearest else min(hits)
-            item = profiles[key][pos]
+            item, nearest = locate(year, key, lon, lat, group)
             item["sums"][year] += values
             if year == 2020:
                 item["land"] += land

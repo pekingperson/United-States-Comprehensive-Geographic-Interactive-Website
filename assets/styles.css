@@ -979,6 +979,35 @@ body.panel-resizing #map {
   line-height: 1.45;
 }
 
+.population-groups {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.population-groups .population-group-period {
+  margin: 4px 0 10px;
+}
+
+.population-group-period strong {
+  color: var(--ink);
+}
+
+.population-groups .bar-row:last-of-type {
+  color: var(--muted);
+}
+
+.population-group-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.population-groups .race-projection-details {
+  margin-top: 10px;
+  padding-top: 0;
+  border: 0;
+}
+
 .race-history-source {
   display: inline-block;
   margin-top: 7px;

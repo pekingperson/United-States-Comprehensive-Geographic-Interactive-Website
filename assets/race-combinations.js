@@ -15,7 +15,6 @@
   for (let count = 2; count <= 6; count++) combinations(0, count, []);
   const acsLabels = [labels[0], labels[1], labels[2], labels[4], labels[5], labels[8],
     "All other two-race combinations", "Three races", "Four or more races"];
-  const cache = new Map();
 
   function pathFor(geoid) {
     const match = /^(\d{3})00US([0-9A-Z-]*)$/.exec(geoid);
@@ -24,26 +23,31 @@
     return `${match[1]}/${prefix || "us"}.json.gz`;
   }
 
-  async function read(path) {
-    const response = await fetch(`data/race-combinations/${path}?v=20261221`);
-    if (response.status === 404) return null;
-    if (!response.ok) throw new Error("Race combinations could not load.");
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    // Hosts may already have decompressed a .gz file via Content-Encoding.
-    if (bytes[0] !== 31 || bytes[1] !== 139) return JSON.parse(new TextDecoder().decode(bytes));
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
-    return new Response(stream).json();
-  }
-
-  async function load(geoid) {
-    const path = pathFor(geoid);
-    if (!path) return null;
-    if (!cache.has(path)) {
-      if (cache.size >= 8) cache.delete(cache.keys().next().value);
-      cache.set(path, read(path).catch((error) => { cache.delete(path); throw error; }));
+  // Both profile panels use the same public, gzipped geographic shards.
+  function shardLoader(folder, version, pathForGeoid = pathFor) {
+    const cache = new Map();
+    async function read(path) {
+      const response = await fetch(`data/${folder}/${path}?v=${version}`);
+      if (response.status === 404) return null;
+      if (!response.ok) throw new Error("Profile detail could not load.");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      // Hosts may already have decompressed a .gz file via Content-Encoding.
+      if (bytes[0] !== 31 || bytes[1] !== 139) return JSON.parse(new TextDecoder().decode(bytes));
+      const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+      return new Response(stream).json();
     }
-    return (await cache.get(path))?.[geoid] || null;
+
+    return async function load(geoid) {
+      const path = pathForGeoid(geoid);
+      if (!path) return null;
+      if (!cache.has(path)) {
+        if (cache.size >= 8) cache.delete(cache.keys().next().value);
+        cache.set(path, read(path).catch((error) => { cache.delete(path); throw error; }));
+      }
+      return (await cache.get(path))?.[geoid] || null;
+    };
   }
+  const load = shardLoader("race-combinations", "20261221");
 
   async function mergedACS(components) {
     // Custom urban areas use the same disjoint component urban areas as their ACS profiles.
@@ -147,7 +151,7 @@
     </details>`;
   }
 
-  const api = { labels, acsLabels, pathFor, breakdown, load, mergedACS, bind, control };
+  const api = { labels, acsLabels, pathFor, shardLoader, breakdown, load, mergedACS, bind, control };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.RaceCombinations = api;
 })(globalThis);

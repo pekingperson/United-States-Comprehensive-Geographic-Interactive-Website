@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "description": "Interactive United States geography viewer combining Census Reporter profiles, Census Dots tiles, Opportunity Atlas overlays, and policy overlays.",
   "scripts": {
-    "test:map": "node --test tests/census-boundary-source.test.cjs tests/census-profile-source.test.cjs tests/census-profile-data.test.cjs tests/ancestry-categories.test.cjs tests/census-race-history.test.cjs tests/census-race-projections.test.cjs tests/place-plus.test.cjs tests/race-combinations.test.cjs",
+    "test:map": "node --test tests/census-boundary-source.test.cjs tests/census-profile-source.test.cjs tests/census-profile-data.test.cjs tests/ancestry-categories.test.cjs tests/census-race-history.test.cjs tests/census-race-projections.test.cjs tests/place-plus.test.cjs tests/race-combinations.test.cjs tests/population-groups.test.cjs",
+    "population-group-data": "python scripts/generate-population-groups.py",
     "race-combination-data": "python scripts/generate-race-combinations.py",
     "place-plus-data": "python scripts/generate-place-plus.py",
     "census-projection-data": "node scripts/generate-census-projections.mjs",

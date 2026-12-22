@@ -3905,6 +3905,7 @@ function historicalRaceBody(record, profile, mixed) {
       ${ethnicity.length ? historicalRaceRows(ethnicity) : '<p class="stat-note">Hispanic-origin data is not available in this historical table.</p>'}
       ${record.meta?.ethnicitySample ? '<p class="stat-note">Hispanic origin and non-Hispanic White figures are estimates from the 5% census sample; race totals above are full counts. Percentages use the sample universe or the published sample percentages.</p>' : ""}
     </div>
+    ${PopulationGroups.control()}
     <p class="stat-note">${profile.neighborhood
       ? "These neighborhood counts are estimates from blocks within the city at the time of each census. The map uses the same neighborhood boundaries for all three years."
       : (record.year < 2000 ? "The modern ‘two or more races’ category began in 2000. " : "") + "Categories and boundaries follow the original census. Missing categories are not treated as zero."}</p>
@@ -3929,6 +3930,7 @@ function projectedRaceBody(projection, result, mixed) {
     ${bars(projection.rows)}
     ${mixed}
     <div class="race-ethnicity-detail"><span class="stat-label">Ethnicity (overlaps race above)</span>${bars(projection.ethnicity)}</div>
+    ${PopulationGroups.control()}
     <details class="race-projection-details"><summary>Scenario ranges &amp; assumptions</summary>
       <p class="stat-note">Ranges include three growth scenarios and an unchanged 2020 composition. Each end widens by 0.05 percentage points per year after 2020. These ranges have no statistical confidence level. Individual limits can add up to more or less than 100%.</p>
       <div class="race-projection-table-wrap"><table class="race-projection-table"><caption>${projection.year} scenario sensitivity</caption>
@@ -3990,7 +3992,7 @@ function raceChart(geoid, profile) {
       ? "Only this chart changes. The neighborhood totals above use the 2020 Census."
       : "Only this section changes. Other profile statistics remain on the current ACS release."}</p>
     <div class="race-history-body" aria-live="polite" aria-atomic="true">
-      ${projection ? projectedRaceBody(projection, history.projection, mixed) : record ? historicalRaceBody(record, profile, mixed) : `<p class="stat-note">${profile.neighborhood ? "Estimated from ACS block groups using 2020 population weights. " : ""}Hispanic residents are shown separately from the non-Hispanic race categories.</p>${currentRaceRows(profile.metrics.race)}${mixed}`}
+      ${projection ? projectedRaceBody(projection, history.projection, mixed) : record ? historicalRaceBody(record, profile, mixed) : `<p class="stat-note">${profile.neighborhood ? "Estimated from ACS block groups using 2020 population weights. " : ""}Hispanic residents are shown separately from the non-Hispanic race categories.</p>${currentRaceRows(profile.metrics.race)}${mixed}${PopulationGroups.control()}`}
     </div>
     <p class="stat-note race-history-status" role="status">${status}</p>
     <p class="stat-note race-projection-status" role="status">${projectionStatus}</p>
@@ -4001,6 +4003,7 @@ function bindRaceHistory(geoid, profile) {
   const section = document.querySelector("#profile-race");
   if (!section || section.dataset.geoid !== geoid) return;
   RaceCombinations.bind(section, geoid, raceHistoryState(geoid), profile);
+  PopulationGroups.bind(section, geoid, raceHistoryState(geoid), profile);
   section.querySelectorAll("[data-race-step]").forEach((button) => button.addEventListener("click", () => {
     const history = raceHistoryState(geoid);
     history.selected = CensusRaceHistory.adjacent(history.records, history.selected, Number(button.dataset.raceStep), history.projection?.projections || []);

@@ -1,0 +1,178 @@
+(function (root) {
+  const common = typeof module === "object" && module.exports;
+  const shards = common ? require("./race-combinations.js") : root.RaceCombinations;
+  const { roundedShares } = common ? require("./census-race-projections.js") : root.CensusRaceProjections;
+  const labels = ["East Asian", "South Asian", "Southeast Asian", "European / White",
+    "African / Black", "Middle Eastern", "Indigenous", "Latin American", "Other or multiple groups"];
+  const colors = ["#e5484d", "#8a51cf", "#008b86", "#559ce6", "#7d9b18", "#c24d93",
+    "#bb7410", "#f39320", "#8a98a5"];
+  const sum = values => values.reduce((a, b) => a + b, 0);
+  const ratio = (a, b) => b > 0 ? a / b : 0;
+  const total = cells => sum(cells.slice(0, 9));
+  const valid = cells => Array.isArray(cells) && cells.length === 11 &&
+    cells.every(n => Number.isSafeInteger(n) && n >= 0) &&
+    cells[9] >= sum(cells.slice(0, 3)) && cells[9] <= sum(cells.slice(0, 3)) + cells[8];
+
+  function pathFor(geoid) {
+    const area = /^N(\d{7})[A-Z0-9]+$/.exec(geoid);
+    return area ? `N/${area[1]}.json.gz` : shards.pathFor(geoid);
+  }
+  const load = shards.shardLoader("population-groups", "20261222-2", pathFor);
+
+  async function mergedACS(components) {
+    const rows = (await Promise.all(components.map(load))).map(p => p?.acs);
+    if (!rows.length || !rows.every(valid)) return null;
+    return { acs: rows.reduce((a, b) => a.map((value, i) => i === 10 ? value | b[i] : value + b[i])) };
+  }
+
+  // Preserve the selected year's race ceilings and ethnicity totals. Use the
+  // reference census's non-Hispanic proportions only within those constraints.
+  function allocate(capacities, weights, target) {
+    const out = capacities.map(() => 0);
+    for (let step = 0; step <= capacities.length && target > 1e-9; step++) {
+      const remaining = capacities.map((value, i) => value - out[i]);
+      const active = weights.map((weight, i) => remaining[i] > 1e-9 ? weight : 0);
+      const basis = sum(active) ? active : remaining;
+      const denominator = sum(basis);
+      const assigned = basis.map((v, i) => Math.min(remaining[i], target * ratio(v, denominator)));
+      assigned.forEach((value, i) => { out[i] += value; });
+      target -= sum(assigned);
+    }
+    return out;
+  }
+
+  function scenario(base, cells, projection, older) {
+    const race = projection ? Object.fromEntries(projection.rows.map(r => [r.key, r.share])) : older;
+    const origin = projection ? Object.fromEntries(projection.ethnicity.map(r => [r.key, r.share])) : older;
+    const universe = projection ? 100 : older.total;
+    const share = name => 100 * race[name] / universe;
+    const ethnicShare = key => origin.meta?.ethnicityShares?.[key] ??
+      (origin[key] == null ? null : 100 * origin[key] / (origin.meta?.ethnicityTotal ?? universe));
+    const latino = ethnicShare("hispanic");
+    if (latino == null || !universe || ![race.white, race.black, race.native].every(Number.isFinite)) return null;
+    if (race.asian == null && race.asianPacific == null) return null;
+    const asian = race.asian != null ? share("asian") :
+      share("asianPacific") * ratio(base.asian, base.asian + base.pacific);
+    const caps = [share("white"), share("black"), share("native"), asian];
+    caps.push(Math.max(0, 100 - sum(caps)));
+    const other = base.total - base.white - base.black - base.native - base.asian;
+    const weights = [ratio(cells[3] + cells[5], base.white), ratio(cells[4], base.black),
+      ratio(cells[6], base.native), ratio(cells[9], base.asian),
+      ratio(cells[8] - cells[9] + sum(cells.slice(0, 3)), other)].map((n, i) => n * caps[i]);
+    const white = ethnicShare("whiteNonHispanic");
+    const pool = 100 - latino;
+    const fixed = white == null ? null : Math.max(pool - sum(caps.slice(1)), Math.min(white, pool, caps[0]));
+    const [nhWhite, black, native, nhAsian] = fixed == null ? allocate(caps, weights, pool) :
+      [fixed, ...allocate(caps.slice(1), weights.slice(1), pool - fixed)];
+    const mena = nhWhite * ratio(cells[5], cells[3] + cells[5]);
+    const values = [...cells.slice(0, 3).map(n => nhAsian * ratio(n, cells[9])),
+      nhWhite - mena, black, mena, native, latino];
+    return [...values, Math.max(0, 100 - sum(values))];
+  }
+
+  function breakdown(data, history) {
+    const period = history.selected;
+    const projection = history.projection?.projections?.find(item => period === `projection:${item.year}`);
+    const earlier = history.records.find(r => r.year < 2000 && period === String(r.year));
+    if (earlier && earlier.year < 1970) return null;
+    const key = projection ? "2020" : earlier ? "2000" : period === "current" ? "acs" : period;
+    const base = history.records.find(r => String(r.year) === key);
+    const cells = data?.[key];
+    if (!valid(cells) || !total(cells)) return null;
+    if (key !== "acs" && (!base || total(cells) !== base.total ||
+        cells[7] !== base.hispanic || cells[3] + cells[5] !== base.whiteNonHispanic)) return null;
+    const modeled = Boolean(projection || earlier);
+    const shares = modeled ? scenario(base, cells, projection, earlier) :
+      cells.slice(0, 9).map(n => n / total(cells) * 100);
+    if (!shares || shares.some(n => !Number.isFinite(n) || n < -1e-7) || Math.abs(sum(shares) - 100) > 1e-6) return null;
+    const rounded = roundedShares(shares.map(n => Math.max(0, n)));
+    const rows = labels.map((label, i) => ({ label, share: rounded[i], color: colors[i],
+      count: modeled ? null : cells[i] }));
+    return { rows, flags: cells[10], key, projection, earlier, total: modeled ? null : total(cells) };
+  }
+
+  function control() {
+    return `<section class="race-ethnicity-detail population-groups" aria-label="Canadian-style population groups">
+      <span class="stat-label">Canadian-style population groups</span>
+      <div data-population-groups><p class="stat-note">Loading estimates…</p></div>
+    </section>`;
+  }
+
+  function render(result) {
+    const { key, flags, projection, earlier, rows } = result;
+    const name = projection ? `${projection.year} scenario` : earlier ? `${earlier.year} approximation` :
+      key === "acs" ? "ACS 2024 5-year estimate" : `${key} Census estimate`;
+    const explanation = projection ? "The projected race and ethnicity totals use the 2020 subgroup mix. These are illustrative percentages, with no ACS input." :
+      earlier ? "Approximate shares use this census’s broad categories with the 2000 local mix, including the Asian share of the combined Asian and Pacific Islander category." :
+      (flags & 4) ? "Some group shares use surrounding census tracts." :
+      (flags & 11) ? "Missing local detail is estimated from earlier counts or larger areas." : "";
+    const source = key === "acs" ? "The 2020–2024 ACS supplies race, Hispanic origin, detailed Asian groups and single ancestry. Small samples can produce estimates of zero." :
+      key === "2020" ? "The 2020 Census supplies race and Hispanic origin. The Detailed DHC-A supplies Asian and Middle Eastern or North African groups. Missing cells use available subgroups, prior census patterns or nearby areas." :
+      key === "2010" ? "The 2010 Census supplies race, Hispanic origin and Asian groups. The Middle Eastern share within White is estimated midway between the 2000 and 2020 proxies." :
+      "The 2000 Census supplies race, Hispanic origin, Asian groups and first-reported ancestry.";
+    const table = key === "acs" ? "https://api.census.gov/data/2024/acs/acs5/groups/B02015.html" :
+      key === "2020" ? "https://www.census.gov/data/tables/2023/dec/2020-census-detailed-dhc-a.html" :
+      key === "2010" ? "https://api.census.gov/data/2010/dec/sf1/groups/PCT5.html" :
+      "https://api.census.gov/data/2000/dec/sf1/groups/PCT005.html";
+    const bars = rows.map(row => `<div class="bar-row historical-race-row">
+      <span>${row.label}</span>
+      <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width:${row.share}%;background:${row.color}"></span></span>
+      <span class="bar-value">${row.share.toFixed(1)}%${row.count == null ? "" : `<small>${row.count.toLocaleString("en-US")}</small>`}</span>
+    </div>`).join("");
+    return `<p class="stat-note population-group-period"><strong>${name}</strong> · One group per person</p>
+      ${explanation ? `<p class="stat-note">${explanation}</p>` : ""}
+      ${bars}
+      <details class="race-projection-details">
+        <summary>How these estimates are grouped</summary>
+        <p class="stat-note">This custom grouping approximates Canadian population groups with U.S. data. ${source}</p>
+        <p class="stat-note">Latin American uses Hispanic or Latino of any race. This includes some people of Spanish origin and misses some Latin Americans, including many Brazilians. All other groups use non-Hispanic counts.</p>
+        <p class="stat-note">Asian subgroups are scaled to the non-Hispanic Asian population. Vietnamese is included in East Asian. Hmong and Filipino are included in Southeast Asian.</p>
+        <p class="stat-note">Middle Eastern uses Middle Eastern or North African origins, deducted from White. Ancestry tables use Arab, Assyrian/Chaldean/Syriac, Iranian and Israeli responses. Indigenous uses American Indian or Alaska Native alone.</p>
+        <p class="stat-note">Other or multiple groups includes Pacific Islanders, people reporting multiple races and responses outside these groups. Percentages use the entire population and are rounded to total 100%.</p>
+        <div class="population-group-sources">
+          <a class="race-history-source" href="${table}" target="_blank" rel="noreferrer">U.S. source table ↗</a>
+          <a class="race-history-source" href="https://www23.statcan.gc.ca/imdb/p3Var.pl?Function=DECI&amp;Id=1323415" target="_blank" rel="noreferrer">Canadian definitions ↗</a>
+          <a class="race-history-source" href="docs/population-groups.md" download>Download method (.md)</a>
+        </div>
+      </details>`;
+  }
+
+  function bind(section, geoid, history, profile) {
+    const target = section.querySelector("[data-population-groups]");
+    if (!target) return;
+    const period = history.selected;
+    const current = () => target.isConnected && history.selected === period;
+    function message(text) {
+      target.innerHTML = `<p class="stat-note">${text}</p>`;
+    }
+    if (Number(period) < 1970) {
+      message("The archived categories for this year can’t support a comparable breakdown. Choose a more recent census.");
+      return;
+    }
+    if (period === "current" && profile.detail?.release?.id !== "acs2024_5yr") {
+      message("The detailed ACS breakdown is available for the 2024 five-year release.");
+      return;
+    }
+    async function populate() {
+      message("Loading estimates…");
+      try {
+        const data = profile.componentGeoids ? await mergedACS(profile.componentGeoids) : await load(geoid);
+        if (!current()) return;
+        const result = breakdown(data, history);
+        if (result) target.innerHTML = render(result);
+        else if (history.records.some(r => String(r.year) === period && r.total === 0) ||
+          (period === "current" && valid(data?.acs) && !total(data.acs))) message("No residents were recorded for this area.");
+        else message("There isn’t enough comparable detail for this area and year.");
+      } catch {
+        if (!current()) return;
+        message('Could not load population groups. <button type="button">Retry</button>');
+        target.querySelector("button").addEventListener("click", populate, { once: true });
+      }
+    }
+    return populate();
+  }
+
+  const api = { pathFor, load, mergedACS, breakdown, control, render, bind };
+  if (common) module.exports = api;
+  else root.PopulationGroups = api;
+})(globalThis);

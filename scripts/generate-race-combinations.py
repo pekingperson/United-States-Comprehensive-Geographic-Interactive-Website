@@ -77,7 +77,11 @@ def shard(geoid):
     return geoid[:3] + "/" + (prefix or "us")
 
 
-def additional_districts():
+def combination_cells(row):
+    return [int(row[START[2010]]), *detailed(row, 2010)]
+
+
+def additional_districts(extract=combination_cells):
     """Recover district vintages from the history archive's supplemental tables."""
     for abbr in ("az", "fl", "ga", "nv", "sc", "tx", "ut", "wa"):
         state, folder = STATES[abbr]
@@ -92,7 +96,7 @@ def additional_districts():
                     geoid = ids.get(line.split(b",", 5)[4])
                     if geoid:
                         row = line.split(b",")
-                        yield geoid, [int(row[START[2010]]), *detailed(row, 2010)]
+                        yield geoid, extract(row)
 
     # Some 2010 profiles use the 2012 legislative plans. Use the Census Bureau
     # block equivalency files for those plans instead of matching on district ID alone.
@@ -110,15 +114,16 @@ def additional_districts():
                 geo, table = table_lines(2010, abbr)
                 ids = {r[18:25]: assignments.get(r[27:32] + r[54:60] + r[61:65])
                        for r in geo if r[8:16] == b"10100000"}
-                totals = defaultdict(lambda: [0] * 58)
+                totals = {}
                 for line in table:
                     geoid = ids.get(line.split(b",", 5)[4])
                     if geoid:
                         row = line.split(b",")
-                        total = totals[geoid]
-                        total[0] += int(row[START[2010]])
-                        for i, count in enumerate(detailed(row, 2010), 1):
-                            total[i] += count
+                        cells = extract(row)
+                        if geoid not in totals:
+                            totals[geoid] = [0] * len(cells)
+                        for i, count in enumerate(cells):
+                            totals[geoid][i] += count
                 yield from totals.items()
 
 

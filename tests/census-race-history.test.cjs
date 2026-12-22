@@ -134,12 +134,13 @@ function profileSetup(load = async () => [history.decode(sample)], merged = fals
   const section = { dataset: { geoid }, innerHTML: "",
     querySelectorAll: () => [-1, 1].map((step) => ({ dataset: { raceStep: String(step) },
       addEventListener: (_, callback) => { listeners[step] = callback; } })),
-    querySelector: (selector) => selector === "[data-combinations]" ? null :
+    querySelector: (selector) => ["[data-combinations]", "[data-population-groups]"].includes(selector) ? null :
       ({ addEventListener: (_, callback) => { listeners[selector] = callback; }, focus: () => {} }) };
   const context = vm.createContext({
     state: { selectedGeoid: geoid, raceHistory: new Map() }, CensusRaceHistory: { ...history, load },
     CensusRaceProjections: projectionApi,
     RaceCombinations: require("../assets/race-combinations.js"),
+    PopulationGroups: require("../assets/population-groups.js"),
     document: { querySelector: (selector) => { assert.equal(selector, "#profile-race"); return section; } },
     areaByGeoid: () => merged ? { isMergedUrbanArea: true } : null,
     escapeHtml: (text) => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;"),
@@ -161,6 +162,7 @@ test("the race card opens on 2020 and keeps an explicit ACS choice across profil
   await loading;
   assert.equal(context.raceHistoryState(geoid).selected, "2020");
   assert.match(section.innerHTML, /value="2020" selected>2020 Census/);
+  assert.match(section.innerHTML, /class="race-ethnicity-detail">[\s\S]*?Ethnicity[\s\S]*?Canadian-style population groups/);
   assert.match(section.innerHTML, /Next census or projection" disabled/);
   assert.match(section.innerHTML, /100 people counted in 2020/);
   assert.match(section.innerHTML, /ACS 2024 5-year \(estimate\)/);
