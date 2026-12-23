@@ -5,6 +5,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
+from jewish_neighborhoods import WHITE_OVERLAP, local_rates
 from population_group_sources import CACHE, DATA, history, inputs, races
 
 # American Jewish Year Book state totals, in profile order. See docs/population-groups.md.
@@ -89,7 +90,7 @@ def rates_for_period(period, states, shares, parents):
     rates, totals = {}, Counter()
     for st, record in states.items():
         # Pew 2020 national White, non-Hispanic share among Jewish adults.
-        target = round(int(record[YEARS[period]]) * 0.92)
+        target = round(int(record[YEARS[period]]) * WHITE_OVERLAP)
         for geoid in ("01000US", *parents[st], "04000US" + st):
             totals[geoid] += target
         capacity = {k: row[3] for k, row in counties[st].items()}
@@ -136,6 +137,7 @@ def build():
         else:
             rates[geoid] = [round(sum(w * p.get(k, p["04000US" + k[:2]]) for k, w in areas.items())
                                   / sum(areas.values())) for p in periods]
+    local_rates(rates, YEARS, table, distribute, SCALE, weights)
     raw = json.dumps({"rates": rates}, separators=(",", ":"), sort_keys=True).encode()
     path = DATA / "population-groups/jewish.json.gz"
     path.write_bytes(gzip.compress(raw, compresslevel=9, mtime=0))

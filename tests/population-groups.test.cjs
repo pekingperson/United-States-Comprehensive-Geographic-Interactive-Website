@@ -113,6 +113,78 @@ test("state estimates reconcile to national totals and use the correct local bou
   assert.deepEqual(groups.withJewish(original, "04000US72", rates).jewish, {});
 });
 
+test("New York neighborhood profiles use the matching UJA study and preserve other groups", () => {
+  const boroughPark = "N3651000BK1202";
+  const source = get(boroughPark);
+  const local = groups.withJewish(source, boroughPark, rates);
+  const records = require("../data/place-plus/nyc.json").profiles[boroughPark].records.map(history.decode);
+  for (const [selected, year] of [["2000", 2002], ["2010", 2011], ["2020", 2023], ["current", 2023]]) {
+    const state = { records, selected };
+    const before = groups.breakdown(source, state);
+    const result = groups.breakdown(local, state);
+    assert.equal(result.jewishScope, "ny" + year);
+    assert.match(groups.render(result), new RegExp(year + " UJA New York"));
+    assert.doesNotMatch(groups.render(result), /same fraction applies|use county averages/);
+    assert.equal(result.rows[3].count + result.rows[4].count, before.rows[3].count);
+    assert.deepEqual(result.rows.slice(5), before.rows.slice(4));
+    assert.equal(sum(result.rows.map(row => row.count)), result.total);
+    assert.equal(sum(result.rows.map(row => Math.round(row.share * 10))), 1000);
+  }
+  const count = local.jewish[2020].count;
+  assert.equal(sum(source[2020].slice(0, 9)), 93905);
+  assert.ok(count > 0.6 * 93905 && count < source[2020][3]);
+  assert.ok(rates[boroughPark][2] > rates["36047"][2]);
+  assert.ok(rates[boroughPark][2] > rates["N3651000BK1001"][2]); // Bay Ridge
+  assert.ok(rates["86000US11219"][2] > rates["86000US11209"][2]);
+  assert.ok(rates["86000US11219"][2] < 1e9);
+  // Bay Ridge has a clear decennial trend and qualifies for projections.
+  const geoid = "N3651000BK1001";
+  const trend = require("../data/place-plus/nyc.json").profiles[geoid].records.map(history.decode);
+  const forecast = forecasts.build(trend, { geoid });
+  const scenario = groups.breakdown(groups.withJewish(get(geoid), geoid, rates),
+    { records: trend, selected: "projection:2030", projection: forecast });
+  assert.equal(scenario.jewishScope, "ny2023");
+  assert.equal(scenario.rows[4].count, null);
+  assert.equal(scenario.key, "2020");
+});
+
+test("all locally weighted neighborhoods balance to their city or borough totals", () => {
+  const boroughs = { BX: "36005", BK: "36047", MN: "36061", QN: "36081", SI: "36085" };
+  const cities = ["3651000", "1714000", "4260000", "5363000", "4835000"];
+  const totals = new Map();
+  for (const city of cities) {
+    const neighborhoods = read("N/" + city + ".json.gz");
+    for (const [g, record] of Object.entries(neighborhoods)) {
+      const estimates = groups.withJewish(record, g, rates).jewish;
+      const parent = city === "3651000" ? "05000US" + boroughs[g.slice(8, 10)] : "16000US" + city;
+      if (!totals.has(parent)) totals.set(parent, {});
+      const counts = totals.get(parent);
+      for (const [key, row] of Object.entries(record)) {
+        if (city !== "3651000" && (key === "2000" || (key === "2010" && city !== "5363000"))) continue;
+        if (!row[3]) continue;
+        const { count } = estimates[key];
+        assert.ok(count >= 0 && count <= row[3], g);
+        counts[key] = (counts[key] ?? 0) + count;
+      }
+    }
+  }
+  assert.equal(totals.size, 9);
+  for (const [g, counts] of totals) {
+    const parent = groups.withJewish(get(g), g, rates);
+    for (const [key, count] of Object.entries(counts)) assert.equal(count, parent.jewish[key].count, g + " " + key);
+  }
+  for (const [g, periods] of Object.entries(rates.surveys)) {
+    assert.ok(g.startsWith("N") || g.startsWith("86000US"));
+    periods.forEach((study, i) => {
+      if (study) assert.ok(Number.isInteger(rates[g][i]) && rates[g][i] >= 0 && rates[g][i] <= 1e9);
+    });
+  }
+  const chicago = "N17140002";
+  const westRidge = groups.withJewish(get(chicago), chicago, rates);
+  assert.equal(westRidge.jewish[2010].scope, "county");
+  assert.equal(westRidge.jewish[2020].scope, "chicago");
+});
+
 test("all generated records have valid partitions and coverage matches the historical archive", () => {
   const counts = { 2000: 0, 2010: 0, 2020: 0, acs: 0 };
   for (const file of manifest.files) {

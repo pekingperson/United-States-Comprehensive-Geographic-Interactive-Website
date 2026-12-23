@@ -18,7 +18,17 @@
     return area ? `N/${area[1]}.json.gz` : shards.pathFor(geoid);
   }
   const loadBase = shards.shardLoader("population-groups", "20261222-2", pathFor);
-  const loadRates = shards.shardLoader("population-groups", "20261223-1", () => "jewish.json.gz");
+  const loadRates = shards.shardLoader("population-groups", "20261223-2", () => "jewish.json.gz");
+  const newYorkStudy = "https://www.jewishdatabank.org/databank/search-results/study/716";
+  const surveys = {
+    ny2002: ["2002 UJA New York", newYorkStudy],
+    ny2011: ["2011 UJA New York", newYorkStudy],
+    ny2023: ["2023 UJA New York", "https://communitystudy.ujafedny.org/explore-data"],
+    chicago: ["2020 Metropolitan Chicago", "https://www.juf.org/population-study/"],
+    phl: ["2019 Greater Philadelphia", "https://jewishphilly.org/communityportrait/"],
+    sea: ["2014 Greater Seattle", "https://jewishinseattle.org/wp-content/uploads/2023/08/Community_Study_FINAL.pdf#page=46"],
+    hou: ["2016 Greater Houston", "https://www.jewishdatabank.org/content/upload/bjdb/820/Houston%202016_Main%20Report%20Volume%20I.pdf#page=63"]
+  };
 
   // The original eleven cells stay intact for reconciliation with Census totals.
   // Each rate is the estimated fraction of White after the MENA subtraction.
@@ -36,8 +46,9 @@
     ["2000", "2010", "2020", "acs"].forEach((key, i) => {
       const rate = local?.[i] ?? (state ? rates["04000US" + state]?.[i] : null);
       if (valid(data[key]) && Number.isInteger(rate) && rate >= 0 && rate <= 1e9) {
+        const source = rates.surveys?.[geoid]?.[i];
         jewish[key] = { count: Math.round(data[key][3] * (rate / 1e9)),
-          scope: local?.[i] == null ? "state" : scope };
+          scope: local?.[i] == null ? "state" : Object.hasOwn(surveys, source) ? source : scope };
       }
     });
     return { ...data, jewish };
@@ -162,9 +173,15 @@
       key === "2010" ? "https://api.census.gov/data/2010/dec/sf1/groups/PCT5.html" :
       "https://api.census.gov/data/2000/dec/sf1/groups/PCT005.html";
     const yearBook = { "2000": 2000, "2010": 2011, "2020": 2019, acs: 2023 }[key];
-    const note = jewishScope ? "Jewish estimates cover only the share separated from European / White. " +
+    const study = surveys[jewishScope];
+    const note = study ? `The Jewish estimate uses ZIP areas from the ${study[0]} study. Survey and map boundaries can differ.` :
+      jewishScope ? "Jewish estimates cover only the share separated from European / White. " +
       (jewishScope === "county" ? "Local estimates use county averages." : "Estimates use state totals.") :
       "A separate Jewish estimate is unavailable for this area and year. European / White remains combined.";
+    const method = study ? "We use the study’s distribution across areas to divide the city or county estimate. Census blocks weight intersections between ZIP areas and neighborhoods. Residents outside the study’s named areas share the remaining estimate. " +
+      (jewishScope === "sea" ? "Seattle uses the distribution of Jewish adults as a proxy for all ages. " : "") +
+      "These are modeled shares, and variation within each survey area is uncertain." :
+      jewishScope === "county" ? "PRRI’s 2020 religious affiliation estimates guide the distribution across counties. This profile uses a county average or a blend of county averages." : "";
     const bars = rows.map(row => `<div class="bar-row historical-race-row">
       <span>${row.label}${row.label === "Jewish" ? " (est.)" : ""}</span>
       <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width:${row.share}%;background:${row.color}"></span></span>
@@ -181,10 +198,11 @@
         <p class="stat-note">Asian subgroups are scaled to the non-Hispanic Asian population. Vietnamese is included in East Asian. Hmong and Filipino are included in Southeast Asian.</p>
         <p class="stat-note">Middle Eastern uses Middle Eastern or North African origins, deducted from White. Ancestry tables use Arab, Assyrian/Chaldean/Syriac, Iranian and Israeli responses. Indigenous uses American Indian or Alaska Native alone.</p>
         ${jewishScope ? `<p class="stat-note">Jewish identity can overlap any group. This custom row estimates only the overlap with the remaining European / White group. It leaves every other group unchanged. The U.S. Census does not count Jewish identity.</p>
-        <p class="stat-note">The estimate uses ${yearBook} American Jewish Year Book state figures and Pew’s finding that 92% of U.S. Jewish adults identified as non-Hispanic White in 2020. We apply this national percentage to all ages. ${jewishScope === "county" ? "PRRI’s 2020 religious affiliation estimates guide the distribution across counties. Within a county, the same fraction applies to every neighborhood." : ""} ${projection ? "This scenario holds the 2020 split fixed." : earlier ? "This approximation uses the 2000 split." : ""}</p>` : ""}
+        <p class="stat-note">The estimate uses ${yearBook} American Jewish Year Book state figures and Pew’s finding that 92% of U.S. Jewish adults identified as non-Hispanic White in 2020. We apply this national percentage to all ages. ${method} ${projection ? "This scenario holds the 2020 split fixed." : earlier ? "This approximation uses the 2000 split." : ""}</p>` : ""}
         <p class="stat-note">Other or multiple groups includes Pacific Islanders, people reporting multiple races and responses outside these groups. Percentages use the entire population and are rounded to total 100%.</p>
         <div class="population-group-sources">
           <a class="race-history-source" href="${table}" target="_blank" rel="noreferrer">U.S. source table ↗</a>
+          ${study ? `<a class="race-history-source" href="${study[1]}" target="_blank" rel="noreferrer">${study[0]} study ↗</a>` : ""}
           ${jewishScope ? '<a class="race-history-source" href="https://www.pewresearch.org/religion/2021/05/11/jewish-americans-in-2020/" target="_blank" rel="noreferrer">Pew survey ↗</a>' : ""}
           <a class="race-history-source" href="https://www23.statcan.gc.ca/imdb/p3Var.pl?Function=DECI&amp;Id=1323415" target="_blank" rel="noreferrer">Canadian definitions ↗</a>
           <a class="race-history-source" href="docs/population-groups.md" download>Download method (.md)</a>
