@@ -17,12 +17,47 @@
     const area = /^N(\d{7})[A-Z0-9]+$/.exec(geoid);
     return area ? `N/${area[1]}.json.gz` : shards.pathFor(geoid);
   }
-  const load = shards.shardLoader("population-groups", "20261222-2", pathFor);
+  const loadBase = shards.shardLoader("population-groups", "20261222-2", pathFor);
+  const loadRates = shards.shardLoader("population-groups", "20261223-1", () => "jewish.json.gz");
+
+  // The original eleven cells stay intact for reconciliation with Census totals.
+  // Each rate is the estimated fraction of White after the MENA subtraction.
+  function withJewish(data, geoid, rates) {
+    if (!data || !rates) return data;
+    const level = geoid.slice(0, 3);
+    const code = ["050", "060", "140", "150"].includes(level) ? geoid.slice(7, 12) : geoid;
+    const ref = rates[code];
+    const local = typeof ref === "string" ? rates[ref] : ref;
+    const state = geoid.startsWith("N") ? geoid.slice(1, 3) :
+      ["050", "060", "140", "150", "160", "500", "610", "620", "795", "950", "960", "970"].includes(level)
+        ? geoid.slice(7, 9) : null;
+    const scope = ["010", "020", "030", "040"].includes(level) ? "state" : "county";
+    const jewish = {};
+    ["2000", "2010", "2020", "acs"].forEach((key, i) => {
+      const rate = local?.[i] ?? (state ? rates["04000US" + state]?.[i] : null);
+      if (valid(data[key]) && Number.isInteger(rate) && rate >= 0 && rate <= 1e9) {
+        jewish[key] = { count: Math.round(data[key][3] * (rate / 1e9)),
+          scope: local?.[i] == null ? "state" : scope };
+      }
+    });
+    return { ...data, jewish };
+  }
+
+  async function load(geoid) {
+    const [data, rates] = await Promise.all([loadBase(geoid), loadRates("rates").catch(() => null)]);
+    return withJewish(data, geoid, rates);
+  }
 
   async function mergedACS(components) {
-    const rows = (await Promise.all(components.map(load))).map(p => p?.acs);
+    const parts = await Promise.all(components.map(load));
+    const rows = parts.map(p => p?.acs);
     if (!rows.length || !rows.every(valid)) return null;
-    return { acs: rows.reduce((a, b) => a.map((value, i) => i === 10 ? value | b[i] : value + b[i])) };
+    const result = { acs: rows.reduce((a, b) => a.map((value, i) => i === 10 ? value | b[i] : value + b[i])) };
+    const estimates = parts.map(p => p.jewish?.acs);
+    if (estimates.every(Boolean)) {
+      result.jewish = { acs: { count: sum(estimates.map(e => e.count)), scope: "county" } };
+    }
+    return result;
   }
 
   // Preserve the selected year's race ceilings and ethnicity totals. Use the
@@ -88,7 +123,19 @@
     const rounded = roundedShares(shares.map(n => Math.max(0, n)));
     const rows = labels.map((label, i) => ({ label, share: rounded[i], color: colors[i],
       count: modeled ? null : cells[i] }));
-    return { rows, flags: cells[10], key, projection, earlier, total: modeled ? null : total(cells) };
+    const jewish = data.jewish?.[key];
+    if (jewish) {
+      // Divide the existing bar's tenths so the other eight shares stay identical.
+      const white = rows[3];
+      const tenths = Math.round(white.share * 10);
+      const split = Math.round(tenths * ratio(jewish.count, cells[3]));
+      white.share = (tenths - split) / 10;
+      if (!modeled) white.count -= jewish.count;
+      rows.splice(4, 0, { label: "Jewish", share: split / 10, color: "#4647b8",
+        count: modeled ? null : jewish.count });
+    }
+    return { rows, flags: cells[10], key, projection, earlier, jewishScope: jewish?.scope,
+      total: modeled ? null : total(cells) };
   }
 
   function control() {
@@ -99,7 +146,7 @@
   }
 
   function render(result) {
-    const { key, flags, projection, earlier, rows } = result;
+    const { key, flags, projection, earlier, rows, jewishScope } = result;
     const name = projection ? `${projection.year} scenario` : earlier ? `${earlier.year} approximation` :
       key === "acs" ? "ACS 2024 5-year estimate" : `${key} Census estimate`;
     const explanation = projection ? "The projected race and ethnicity totals use the 2020 subgroup mix. These are illustrative percentages, with no ACS input." :
@@ -114,23 +161,31 @@
       key === "2020" ? "https://www.census.gov/data/tables/2023/dec/2020-census-detailed-dhc-a.html" :
       key === "2010" ? "https://api.census.gov/data/2010/dec/sf1/groups/PCT5.html" :
       "https://api.census.gov/data/2000/dec/sf1/groups/PCT005.html";
+    const yearBook = { "2000": 2000, "2010": 2011, "2020": 2019, acs: 2023 }[key];
+    const note = jewishScope ? "Jewish estimates cover only the share separated from European / White. " +
+      (jewishScope === "county" ? "Local estimates use county averages." : "Estimates use state totals.") :
+      "A separate Jewish estimate is unavailable for this area and year. European / White remains combined.";
     const bars = rows.map(row => `<div class="bar-row historical-race-row">
-      <span>${row.label}</span>
+      <span>${row.label}${row.label === "Jewish" ? " (est.)" : ""}</span>
       <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width:${row.share}%;background:${row.color}"></span></span>
       <span class="bar-value">${row.share.toFixed(1)}%${row.count == null ? "" : `<small>${row.count.toLocaleString("en-US")}</small>`}</span>
     </div>`).join("");
     return `<p class="stat-note population-group-period"><strong>${name}</strong> · One group per person</p>
       ${explanation ? `<p class="stat-note">${explanation}</p>` : ""}
       ${bars}
+      <p class="stat-note">${note}</p>
       <details class="race-projection-details">
         <summary>How these estimates are grouped</summary>
         <p class="stat-note">This custom grouping approximates Canadian population groups with U.S. data. ${source}</p>
         <p class="stat-note">Latin American uses Hispanic or Latino of any race. This includes some people of Spanish origin and misses some Latin Americans, including many Brazilians. All other groups use non-Hispanic counts.</p>
         <p class="stat-note">Asian subgroups are scaled to the non-Hispanic Asian population. Vietnamese is included in East Asian. Hmong and Filipino are included in Southeast Asian.</p>
         <p class="stat-note">Middle Eastern uses Middle Eastern or North African origins, deducted from White. Ancestry tables use Arab, Assyrian/Chaldean/Syriac, Iranian and Israeli responses. Indigenous uses American Indian or Alaska Native alone.</p>
+        ${jewishScope ? `<p class="stat-note">Jewish identity can overlap any group. This custom row estimates only the overlap with the remaining European / White group. It leaves every other group unchanged. The U.S. Census does not count Jewish identity.</p>
+        <p class="stat-note">The estimate uses ${yearBook} American Jewish Year Book state figures and Pew’s finding that 92% of U.S. Jewish adults identified as non-Hispanic White in 2020. We apply this national percentage to all ages. ${jewishScope === "county" ? "PRRI’s 2020 religious affiliation estimates guide the distribution across counties. Within a county, the same fraction applies to every neighborhood." : ""} ${projection ? "This scenario holds the 2020 split fixed." : earlier ? "This approximation uses the 2000 split." : ""}</p>` : ""}
         <p class="stat-note">Other or multiple groups includes Pacific Islanders, people reporting multiple races and responses outside these groups. Percentages use the entire population and are rounded to total 100%.</p>
         <div class="population-group-sources">
           <a class="race-history-source" href="${table}" target="_blank" rel="noreferrer">U.S. source table ↗</a>
+          ${jewishScope ? '<a class="race-history-source" href="https://www.pewresearch.org/religion/2021/05/11/jewish-americans-in-2020/" target="_blank" rel="noreferrer">Pew survey ↗</a>' : ""}
           <a class="race-history-source" href="https://www23.statcan.gc.ca/imdb/p3Var.pl?Function=DECI&amp;Id=1323415" target="_blank" rel="noreferrer">Canadian definitions ↗</a>
           <a class="race-history-source" href="docs/population-groups.md" download>Download method (.md)</a>
         </div>
@@ -172,7 +227,7 @@
     return populate();
   }
 
-  const api = { pathFor, load, mergedACS, breakdown, control, render, bind };
+  const api = { pathFor, load, withJewish, mergedACS, breakdown, control, render, bind };
   if (common) module.exports = api;
   else root.PopulationGroups = api;
 })(globalThis);

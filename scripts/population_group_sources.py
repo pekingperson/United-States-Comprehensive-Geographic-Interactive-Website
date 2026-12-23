@@ -73,14 +73,18 @@ def block_targets(f):
     targets = [(b"020", f[10]), (b"030", f[11]), (b"060", county + f[17]),
                (b"160", st + f[29]), (b"310", f[49]), (b"330", f[51]), (b"400", f[59]),
                (b"500", st + f[62]), (b"610", st + f[67]), (b"620", st + f[72]),
-               (b"860", f[79]), (b"970", st + f[82])]
+               (b"860", f[79]), (b"950", st + f[80]), (b"960", st + f[81]), (b"970", st + f[82])]
+    if f[36] in (b"R", b"T") and f[35] != b"9999":
+        targets.append((b"252", f[35] + f[36]))
     return b"|".join(level + b"00US" + code for level, code in targets
                      if code and not code.endswith(b"99999") and code != b"999").decode()
 
 
 def collect(job):
     year, abbr, urban = job
-    path = CACHE / f"{year}-{abbr or 'us'}{'-urban' if urban else ''}.json.gz"
+    # v2 includes elementary and secondary districts, reservations and trust land.
+    suffix = "-v2" if year == 2020 and abbr else "-urban" if urban else ""
+    path = CACHE / f"{year}-{abbr or 'us'}{suffix}.json.gz"
     if path.exists():
         return path
     state = abbr and abbr != "us"

@@ -1,6 +1,6 @@
 # Canadian-style population groups
 
-The second breakdown in Race & ethnicity estimates a custom set of eight groups for the selected U.S. geography. Statistics Canada [asks about population group and Indigenous identity](https://www23.statcan.gc.ca/imdb/p3Var.pl?Function=DECI&Id=1323415) and publishes separate categories for groups such as Chinese, Filipino, Arab and West Asian. U.S. census questions differ. The map cannot recover how a person would have answered the Canadian questionnaire.
+The second breakdown in Race & ethnicity estimates a custom set of groups for the selected U.S. geography. Statistics Canada [asks about population group and Indigenous identity](https://www23.statcan.gc.ca/imdb/p3Var.pl?Function=DECI&Id=1323415) and publishes separate categories for groups such as Chinese, Filipino, Arab and West Asian. The Jewish row is a custom addition to the map. U.S. census questions differ. The map cannot recover how a person would have answered the Canadian questionnaire.
 
 ## Reading the chart
 
@@ -11,7 +11,8 @@ The denominator is the area's entire population for that period. Each resident c
 | East Asian | Chinese, Taiwanese, Japanese, Korean, other East Asian responses and Vietnamese, with Hmong excluded |
 | South Asian | Includes Asian Indian, Bangladeshi, Nepalese, Pakistani, Sri Lankan and other available South Asian groups |
 | Southeast Asian | Includes Filipino, Cambodian, Hmong, Laotian, Thai and other Southeast Asian responses, with Vietnamese excluded |
-| European / White | Non-Hispanic White alone after deducting the Middle Eastern estimate. This can include people without reported European ancestry. |
+| European / White | Non-Hispanic White alone after deducting the Middle Eastern estimate and, where available, the Jewish estimate. This can include people without reported European ancestry. |
+| Jewish (est.) | Estimated Jewish share of the remaining European / White population. Jewish people represented in any other group stay in that group. |
 | African / Black | Non-Hispanic Black or African American alone |
 | Middle Eastern | Middle Eastern or North African (MENA) alone, or a related ancestry estimate. This includes North Africa and does not cover all groups classified as West Asian in Canada. |
 | Indigenous | Non-Hispanic American Indian or Alaska Native alone. This does not measure Canadian Indigenous identity or tribal enrollment. |
@@ -20,7 +21,19 @@ The denominator is the area's entire population for that period. Each resident c
 
 The detailed Asian tables include people of all Hispanic origins. The map applies their subgroup proportions to non-Hispanic Asian alone, assuming the same proportions within that subset. Central Asian, unspecified and unresolved responses can remain in the last row. The map estimates MENA within the non-Hispanic White count, capped at that count. Household reporting, race, ancestry and origin do not correspond exactly. Single-ancestry counts in particular can miss people who report several origins.
 
-Counts use whole residents. Percentages use largest-remainder rounding to tenths, so the displayed shares total 100%. A rounded 0.0% can represent a small positive count. Geography, category changes, sampling error and disclosure protections limit comparisons across years.
+Counts use whole residents. Percentages use largest-remainder rounding to tenths, so the displayed shares total 100%. The Jewish and European / White rows divide the original bar’s rounded tenths between them. A rounded 0.0% can represent a small positive count. Geography, category changes, sampling error and disclosure protections limit comparisons across years.
+
+## Interpreting the Jewish estimate
+
+Jewish identity spans racial groups and can reflect culture, ancestry or religion. The [Census Bureau’s ancestry guidance](https://www2.census.gov/about/training-workshops/2022/2022-03-31-ancestry-qa.pdf#page=5) explains why U.S. tables lack a separate Jewish count. This model estimates just the portion previously included in European / White. It should not be used as a count of all Jewish residents. It makes no determination about any individual.
+
+1. The map uses state estimates from the American Jewish Year Book for [2000](https://www.jewishdatabank.org/content/upload/bjdb/2000_Jewish_Population_in_the_United_States_%28Schwartz%2C_Scheckner%2C_AJYB_2001%29.pdf#page=7), [2011](https://www.jewishdatabank.org/content/upload/bjdb/612/Jewish_Population_in_the_United_States_20111.pdf#page=17), [2019](https://www.jewishdatabank.org/content/upload/bjdb/2019_US_Jewish_Population_%28AJYB%2C_Sheskin%2C_Dashefsky%29_DataBank_Final.pdf#page=27) and [2023](https://www.jewishdatabank.org/api/download/?mediaId=bjdb%5C2023_United_States_Jewish_Population_%28AJYB_Sheskin%2C_Dashefsky%29.pdf&studyId=1286#page=27) for the 2000, 2010, 2020 and 2020–2024 ACS views, respectively. The 50 state estimates and Washington, DC, are stored in `scripts/jewish-population-states.csv`. Changes in source methodology can affect comparisons.
+2. [Pew’s 2020 survey](https://www.pewresearch.org/religion/2021/05/11/jewish-americans-in-2020/) found that 92% of U.S. Jewish adults identified as non-Hispanic White. The map applies this national fraction to all ages, areas and periods. It rounds each state's result to whole residents and adds those counts for divisions, regions and the country. The survey does not establish the exact overlap after the separate Middle Eastern deduction. Israeli responses used in that deduction remain there.
+3. To distribute each state estimate, the map weights county populations by the [PRRI 2020 county estimates](https://prri.org/research/2020-census-of-american-religion/) of Jewish religious affiliation. This is a proxy for local variation. It can miss secular communities. The [published percentages](https://datawrapper.dwcdn.net/rONAF/1/dataset.csv) have one decimal place. The model treats a reported zero as 0.025%, midway through the rounding interval. It caps allocations at the remaining European / White count and distributes fractional remainders within each state.
+4. Within each county, the model applies the same fraction of European / White to all smaller areas. For boundaries crossing counties, it weights the fractions by the non-Hispanic White population of each intersection in 2020 census blocks. It uses 2020 boundaries and the same county distribution source for all four periods. Boundary changes can affect estimates. A known state can supply a fallback where the local match is missing. If no estimate is available, including in Puerto Rico, the chart keeps the combined bar.
+5. The 1970–1990 approximations hold the 2000 split fixed. Projections hold the 2020 split fixed within European / White. The existing U.S. race and ethnicity figures and their census-only projections are unchanged.
+
+**Small areas are particularly uncertain.** The model cannot measure differences in Jewish identity between neighborhoods within a county. Counts are rounded for consistency with the chart and do not indicate that level of precision.
 
 ## Sources and calculations
 
@@ -38,3 +51,5 @@ The map prefers the selected boundary’s own counts. For 2020 geographies witho
 ## Rebuilding
 
 After building census history, race combinations, profiles and Place+, run `npm run population-group-data`. The Python builder uses the same geographic helpers and dependencies as Place+. It checks population, Hispanic origin and non-Hispanic White counts against the archived profiles and publishes compressed files in `data/population-groups`. For a fresh import after changing upstream archives or neighborhood definitions, start with an empty `reports/census-history-cache/population-groups` cache. Run `npm run test:map` to check the data and chart.
+
+With the population group inputs cached, `python scripts/jewish_population.py` rebuilds just `data/population-groups/jewish.json.gz`. It contains fractions in parts per billion in the order 2000, 2010, 2020 and ACS. Single-county areas reference a five-digit county code. The browser loads this file alongside the existing profile data and keeps the original eleven census fields intact.

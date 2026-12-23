@@ -5,6 +5,7 @@ from collections import Counter, defaultdict
 from math import floor
 
 from census_detail import DATA, read_json
+import jewish_population
 from population_group_sources import CACHE, add_to, inputs, prepare, profile_totals, races, source_table
 
 OUT = DATA / "population-groups"
@@ -432,6 +433,7 @@ def build():
         periods[period] = stage(period, decennial_rows(reference, totals, mixes))
         del reference, totals, details, areas, mixes
     publish(periods)
+    jewish_population.build()
 
 
 if __name__ == "__main__":
