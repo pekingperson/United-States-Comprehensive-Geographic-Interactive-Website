@@ -34,12 +34,12 @@ def cached(url, filename):
     return existing if existing.exists() else history.download(url)
 
 
-def state_segments(year, abbr):
-    ext, segment = ("dhc", 5) if year == 2020 else ("sf1", 3)
+def state_segments(year, abbr, dhc_segment=5):
+    ext, segment = ("dhc", dhc_segment) if year == 2020 else ("sf1", 3)
     return [f"{abbr}geo{year}.{ext}", f"{abbr}{segment:05}{year}.{ext}"]
 
 
-def download_state(job):
+def download_state(job, dhc_segment=5):
     """Request only the two compressed ZIP members we need, and check their CRCs."""
     year, abbr = job
     folder = STATES[abbr][1]
@@ -47,7 +47,7 @@ def download_state(job):
     url = base + (f"programs-surveys/decennial/2020/data/demographic-and-housing-characteristics-file/{folder}/{abbr}2020.dhc.zip"
                   if year == 2020 else f"census_2010/04-Summary_File_1/{folder}/{abbr}2010.sf1.zip")
     CACHE.mkdir(exist_ok=True, parents=True)
-    names = state_segments(year, abbr)
+    names = state_segments(year, abbr, dhc_segment)
     for attempt in range(4):
         try:
             missing = [n for n in names if not (CACHE / (n + ".deflate")).exists()]
@@ -79,7 +79,7 @@ def download_state(job):
             time.sleep(2 ** attempt)
 
 
-def state_lines(year, abbr, segment):
+def state_lines(year, abbr, segment, dhc_segment=5):
     if year == 2000:
         folder = STATES[abbr][1] if abbr != "us" else "0Final_National"
         name = abbr + ("00001" if segment else "geo") + "_uf1.zip"
@@ -87,10 +87,10 @@ def state_lines(year, abbr, segment):
         with zipfile.ZipFile(cached(url, name)) as archive, archive.open(archive.namelist()[0]) as src:
             yield from src
         return
-    name = state_segments(year, abbr)[segment]
+    name = state_segments(year, abbr, dhc_segment)[segment]
     path = CACHE / (name + ".deflate")
     if not path.exists():
-        error = download_state((year, abbr))
+        error = download_state((year, abbr), dhc_segment)
         if error:
             raise RuntimeError(error)
     inflater = zlib.decompressobj(-15)

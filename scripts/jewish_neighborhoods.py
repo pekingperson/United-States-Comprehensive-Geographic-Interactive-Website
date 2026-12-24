@@ -6,6 +6,7 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import jewish_california
 from census_detail import table_lines
 from population_group_sources import CACHE, COLUMNS, base_counts
 
@@ -222,6 +223,7 @@ def local_rates(rates, periods, table, distribute, scale, weights):
     with Path(__file__).with_name("jewish-new-york-surveys.csv").open() as f:
         uja = list(csv.DictReader(f))
     crosswalks = city_crosswalks()
+    california = jewish_california.local_factors(jewish_california.intersections(), table("2020", "860"))
     surveys = {}
     for i, period in enumerate(periods):
         nbh = table(period, "N")
@@ -241,6 +243,8 @@ def local_rates(rates, periods, table, distribute, scale, weights):
             if source:
                 surveys.setdefault(geoid, [None] * len(periods))[i] = source
 
+        if period in ("2020", "acs"):
+            jewish_california.apply(california, rates, i, scale, weights, nbh, cities, zctas, distribute, assign)
         zip_estimates(uja, period, weights, zctas, rates, scale, i, distribute, assign)
         for city, regions in crosswalks.items():
             is_nyc = city == "nyc"

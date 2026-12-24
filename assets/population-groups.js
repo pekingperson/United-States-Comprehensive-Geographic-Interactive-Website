@@ -18,12 +18,21 @@
     return area ? `N/${area[1]}.json.gz` : shards.pathFor(geoid);
   }
   const loadBase = shards.shardLoader("population-groups", "20261222-2", pathFor);
-  const loadRates = shards.shardLoader("population-groups", "20261223-2", () => "jewish.json.gz");
+  const loadRates = shards.shardLoader("population-groups", "20261224-1", () => "jewish.json.gz");
   const newYorkStudy = "https://www.jewishdatabank.org/databank/search-results/study/716";
   const surveys = {
     ny2002: ["2002 UJA New York", newYorkStudy],
     ny2011: ["2011 UJA New York", newYorkStudy],
     ny2023: ["2023 UJA New York", "https://communitystudy.ujafedny.org/explore-data"],
+    la: ["2021 Los Angeles", "https://studyofjewishla.org/wp-content/uploads/2022/06/By-the-Numbers_FINAL2.pdf#page=7",
+      "The Jewish estimate uses the 2021 Los Angeles study’s household map and ZIP areas.",
+      "We approximate the distribution of Jewish households across ZIP clusters and use it to divide the city or county estimate. A separate estimate for the ZIP covering Pico-Robertson helps distinguish it from nearby areas. Household sizes and neighborhood boundaries vary."],
+    eastbay: ["2011 East Bay", "https://www.jewishdatabank.org/content/upload/bjdb/604/C-CA-East_Bay_2011-Main_Report.pdf#page=27",
+      "The Jewish estimate uses ZIP ranges from the 2011 East Bay study.",
+      "We use the midpoint of each mapped percentage range to distribute the county estimate. Census blocks weight ZIP overlaps. Areas outside the mapped ranges use regional age patterns. Local patterns may have changed since 2011."],
+    bay: ["2017 Bay Area", "https://jewishfed.org/wp-content/uploads/Geographic-.pdf#page=4",
+      "The Jewish estimate uses local age data and the 2017 Bay Area study’s regional age patterns.",
+      "The study reports ages for broad regions. We use the 2020 Census age mix in this area to distribute the county estimate. This indirect model cannot measure local differences between areas with similar age profiles."],
     chicago: ["2020 Metropolitan Chicago", "https://www.juf.org/population-study/"],
     phl: ["2019 Greater Philadelphia", "https://jewishphilly.org/communityportrait/"],
     sea: ["2014 Greater Seattle", "https://jewishinseattle.org/wp-content/uploads/2023/08/Community_Study_FINAL.pdf#page=46"],
@@ -174,11 +183,11 @@
       "https://api.census.gov/data/2000/dec/sf1/groups/PCT005.html";
     const yearBook = { "2000": 2000, "2010": 2011, "2020": 2019, acs: 2023 }[key];
     const study = surveys[jewishScope];
-    const note = study ? `The Jewish estimate uses ZIP areas from the ${study[0]} study. Survey and map boundaries can differ.` :
+    const note = study ? study[2] ?? `The Jewish estimate uses ZIP areas from the ${study[0]} study. Survey and map boundaries can differ.` :
       jewishScope ? "Jewish estimates cover only the share separated from European / White. " +
       (jewishScope === "county" ? "Local estimates use county averages." : "Estimates use state totals.") :
       "A separate Jewish estimate is unavailable for this area and year. European / White remains combined.";
-    const method = study ? "We use the study’s distribution across areas to divide the city or county estimate. Census blocks weight intersections between ZIP areas and neighborhoods. Residents outside the study’s named areas share the remaining estimate. " +
+    const method = study ? study[3] ?? "We use the study’s distribution across areas to divide the city or county estimate. Census blocks weight intersections between ZIP areas and neighborhoods. Residents outside the study’s named areas share the remaining estimate. " +
       (jewishScope === "sea" ? "Seattle uses the distribution of Jewish adults as a proxy for all ages. " : "") +
       "These are modeled shares, and variation within each survey area is uncertain." :
       jewishScope === "county" ? "PRRI’s 2020 religious affiliation estimates guide the distribution across counties. This profile uses a county average or a blend of county averages." : "";

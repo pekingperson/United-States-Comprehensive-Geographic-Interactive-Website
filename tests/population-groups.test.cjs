@@ -76,9 +76,10 @@ test("Jewish splits only European / White across census, historical, ACS and pro
     assert.deepEqual(split.rows.slice(0, 3), before.rows.slice(0, 3));
     assert.deepEqual(split.rows.slice(5), before.rows.slice(4));
     assert.match(groups.render(split), /Jewish \(est\.\)/);
-    assert.match(groups.render(split), /county averages/);
+    const historical = ["1990", "2000", "2010"].includes(period);
+    assert.match(groups.render(split), historical ? /county averages/ : /2017 Bay Area study/);
   }
-  assert.equal(data.jewish[2020].count, Math.round(original[2020][3] * rates["06085"][2] / 1e9));
+  assert.equal(data.jewish[2020].count, Math.round(original[2020][3] * rates[sunnyvale][2] / 1e9));
   assert.equal(original[2020].length, 11);
 });
 
@@ -106,10 +107,12 @@ test("state estimates reconcile to national totals and use the correct local bou
     assert.equal(sum(estimates.map(s => s[period].count)), national.jewish[period].count);
   }
   assert.equal(national.jewish[2020].count, 6411110);
-  assert.equal(rates["N0667000MISSION"], "06075");
+  assert.deepEqual(rates["N0667000MISSION"].slice(0, 2), rates["06075"].slice(0, 2));
   assert.ok(Array.isArray(rates["16000US3651000"])); // New York spans multiple counties.
   assert.ok(rates["36047"][2] > rates["06085"][2]);
-  assert.deepEqual(groups.withJewish(original, "15000US060850000001", rates).jewish, data.jewish);
+  const blockGroup = groups.withJewish(original, "15000US060850000001", rates).jewish;
+  assert.equal(blockGroup[2020].scope, "county");
+  assert.equal(blockGroup[2020].count, Math.round(original[2020][3] * rates["06085"][2] / 1e9));
   assert.deepEqual(groups.withJewish(original, "04000US72", rates).jewish, {});
 });
 
@@ -148,9 +151,42 @@ test("New York neighborhood profiles use the matching UJA study and preserve oth
   assert.equal(scenario.key, "2020");
 });
 
+test("California neighborhood, place and ZIP profiles identify their local model", () => {
+  for (const [city, geoid, scope, label] of [
+    ["la", "N0644000PICOROBERTSON", "la", /2021 Los Angeles study/],
+    ["la", "N0644000FAIRFAX", "la", /2021 Los Angeles study/],
+    ["sf", "N0667000MISSION", "bay", /regional age patterns/],
+    ["sf", "N0667000INNERRICHMOND", "bay", /regional age patterns/]
+  ]) {
+    const base = get(geoid);
+    const local = groups.withJewish(base, geoid, rates);
+    const records = require("../data/place-plus/" + city + ".json").profiles[geoid].records.map(history.decode);
+    assert.equal(local.jewish[2010].scope, "county");
+    for (const selected of ["2020", "current"]) {
+      const before = groups.breakdown(base, { records, selected });
+      const after = groups.breakdown(local, { records, selected });
+      assert.equal(after.jewishScope, scope);
+      assert.match(groups.render(after), label);
+      assert.equal(after.rows[3].count + after.rows[4].count, before.rows[3].count);
+      assert.deepEqual(after.rows.slice(5), before.rows.slice(4));
+      assert.equal(sum(after.rows.map(r => Math.round(r.share * 10))), 1000);
+    }
+  }
+  const pico = rates.N0644000PICOROBERTSON[2];
+  const fairfax = rates.N0644000FAIRFAX[2];
+  assert.ok(pico < 1e9 && pico > fairfax && fairfax > rates["06037"][2]);
+  assert.ok(rates["86000US90035"][2] > rates["86000US90036"][2]);
+  assert.notEqual(rates.N0667000MISSION[2], rates.N0667000INNERRICHMOND[2]);
+  assert.equal(rates.surveys["86000US94118"][2], "bay");
+  assert.equal(rates.surveys["86000US94703"][2], "eastbay");
+  assert.equal(rates.surveys["16000US0606000"][2], "eastbay"); // Berkeley
+  assert.equal(rates.surveys["16000US0644000"], undefined);
+  assert.equal(rates.surveys["16000US0667000"], undefined);
+});
+
 test("all locally weighted neighborhoods balance to their city or borough totals", () => {
   const boroughs = { BX: "36005", BK: "36047", MN: "36061", QN: "36081", SI: "36085" };
-  const cities = ["3651000", "1714000", "4260000", "5363000", "4835000"];
+  const cities = ["3651000", "1714000", "4260000", "5363000", "4835000", "0644000", "0667000"];
   const totals = new Map();
   for (const city of cities) {
     const neighborhoods = read("N/" + city + ".json.gz");
@@ -168,13 +204,13 @@ test("all locally weighted neighborhoods balance to their city or borough totals
       }
     }
   }
-  assert.equal(totals.size, 9);
+  assert.equal(totals.size, 11);
   for (const [g, counts] of totals) {
     const parent = groups.withJewish(get(g), g, rates);
     for (const [key, count] of Object.entries(counts)) assert.equal(count, parent.jewish[key].count, g + " " + key);
   }
   for (const [g, periods] of Object.entries(rates.surveys)) {
-    assert.ok(g.startsWith("N") || g.startsWith("86000US"));
+    assert.ok(g.startsWith("N") || g.startsWith("86000US") || g.startsWith("16000US06"));
     periods.forEach((study, i) => {
       if (study) assert.ok(Number.isInteger(rates[g][i]) && rates[g][i] >= 0 && rates[g][i] <= 1e9);
     });
