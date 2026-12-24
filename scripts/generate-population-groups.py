@@ -6,7 +6,7 @@ from math import floor
 
 from census_detail import DATA, read_json
 import jewish_population
-from population_group_sources import CACHE, add_to, inputs, prepare, profile_totals, races, source_table
+from population_group_sources import CACHE, CAUCASUS, add_to, inputs, prepare, profile_totals, races, source_table
 
 OUT = DATA / "population-groups"
 US = "01000US"
@@ -66,8 +66,8 @@ def profile_row(base, mix):
     return result
 
 
-def weighted(mix, white, asian):
-    return [x * asian for x in mix[:3]] + [white * mix[3], white, asian]
+def weighted(mix, white, asian, origins=()):
+    return [x * asian for x in mix[:3]] + [white * mix[3], white, asian] + [white * x for x in origins]
 
 
 def unweight(values):
@@ -167,42 +167,59 @@ def historical_totals(year, reference):
 
 
 def reconcile_middle_eastern(mixes, totals, detailed):
-    """Allocate only the unpublished balance within each state, then each county.
-    Keep each published regional count, and use released detailed origin counts as
-    floors for unreported regional counts. Noise can make a perfect fit impossible.
+    """Reconcile each DHC-A iteration separately before combining the estimates.
+
+    1071 includes the MENA detail but excludes all three Caucasus origins. Keep
+    the regional and detailed release limits separate, even for small areas.
     """
     families = defaultdict(list)
+    origins = {}
     for geoid in mixes:
         if geoid[:3] in ("050", "140"):
             families[parent(geoid)].append(geoid)
+        row = detailed.get(geoid, {})
+        origins[geoid] = [row.get(code, 0) for code in CAUCASUS]
+
+    # State to county, then county to tract. Statistical noise can make the
+    # sum of published counts exceed the parent. Preserve those counts.
     for area, children in sorted(families.items()):
         if area not in mixes:
             continue
-        remaining = round(mixes[area][3] * totals[area][2])
-        unknown = {}
-        for geoid in children:
-            row, white = detailed.get(geoid, {}), totals[geoid][2]
-            if not white:
-                continue
-            if 1071 in row:
-                remaining -= min(row[1071], white)
+        for index, code in enumerate((1071, *CAUCASUS)):
+            if index == 0:
+                remaining = round(mixes[area][3] * totals[area][2])
+                cap = 93
             else:
-                minimum = min(white, sum(row.get(i, 0) for i in range(1072, 1099)))
-                unknown[geoid] = minimum
-                remaining -= minimum
-        # Allocate by remaining non-Hispanic White population subject to
-        # substate thresholds, redistributing overflow from capped areas.
-        while remaining > 0:
-            keys = [g for g, n in unknown.items() if n < min(93, totals[g][2])]
-            if not keys:
-                break
-            amounts = apportioned([totals[g][2] - unknown[g] for g in keys], remaining)
-            for g, n in zip(keys, amounts):
-                increase = min(n, min(93, totals[g][2]) - unknown[g])
-                unknown[g] += increase
-                remaining -= increase
-        for g, n in unknown.items():
-            mixes[g][3] = n / totals[g][2]
+                remaining = origins[area][index - 1]
+                cap = 21
+            unknown = {}
+            for geoid in children:
+                row, white = detailed.get(geoid, {}), totals[geoid][2]
+                if not white:
+                    continue
+                if code in row:
+                    remaining -= min(row[code], white)
+                else:
+                    minimum = sum(row.get(i, 0) for i in range(1072, 1099)) if code == 1071 else 0
+                    unknown[geoid] = min(white, minimum)
+                    remaining -= unknown[geoid]
+            while remaining > 0:
+                keys = [g for g, n in unknown.items() if n < min(cap, totals[g][2])]
+                if not keys:
+                    break
+                amounts = apportioned([totals[g][2] - unknown[g] for g in keys], remaining)
+                for g, n in zip(keys, amounts):
+                    increase = min(n, min(cap, totals[g][2]) - unknown[g])
+                    unknown[g] += increase
+                    remaining -= increase
+            for g, n in unknown.items():
+                if code == 1071:
+                    mixes[g][3] = n / totals[g][2]
+                else:
+                    origins[g][index - 1] = n
+                    if n:
+                        mixes[g][4] |= PARTIAL_MENA
+    return {g: [ratio(n, totals[g][2]) for n in counts] for g, counts in origins.items()}
 
 
 def modern_mixes(reference, totals, previous, neighborhoods):
@@ -217,29 +234,41 @@ def modern_mixes(reference, totals, previous, neighborhoods):
         prior = prior_mix(geoid, mixes) if geoid != US else None
         mixes[geoid] = dhca_mix(detailed.get(geoid, {}), base, reference[geoid][3],
                                 previous.get(geoid), prior)
-    reconcile_middle_eastern(mixes, totals, detailed)
+    origins = reconcile_middle_eastern(mixes, totals, detailed)
     pumas = races.tract_pumas(2020)
     for tract, puma in pumas.items():
         if tract in mixes:
             base = totals[tract]
-            add_to(sums, puma, weighted(mixes[tract], base[2], base[5]))
+            add_to(sums, puma, weighted(mixes[tract], base[2], base[5], origins[tract]))
     for _, _, _, blocks in inputs(2020):
+        places = {}
         for key, (white, asian) in blocks.items():
             tract, *targets = key.split("|")
-            mix = mixes.get("14000US" + tract)
-            if not mix:
+            tract = "14000US" + tract
+            if tract not in mixes:
                 continue
-            weights = weighted(mix, white, asian)
+            weights = weighted(mixes[tract], white, asian, origins[tract])
             for target in targets:
-                if target in reference:
+                if target not in reference:
+                    continue
+                if target.startswith("160"):
+                    # Preserve the original place intersections. Later school
+                    # district and trust-land splits otherwise change ties when
+                    # fractional Asian counts are rounded to whole residents.
+                    boundary = tuple(t for t in targets if t[:3] not in ("252", "950", "960"))
+                    add_to(places, (tract, target, boundary), (white, asian))
+                else:
                     add_to(sums, target, weights)
-                    if target.startswith("160") and asian:
-                        scale = ratio(asian, reference["14000US" + tract][3])
-                        add_to(place_patterns, target, [n * scale for n in mix[5]])
+        for (tract, target, _), (white, asian) in places.items():
+            mix = mixes[tract]
+            add_to(sums, target, weighted(mix, white, asian, origins[tract]))
+            if asian:
+                scale = ratio(asian, reference[tract][3])
+                add_to(place_patterns, target, [n * scale for n in mix[5]])
     for key, (_, white, asian) in neighborhoods.items():
         target, group = key.split("|")
         tract = "14000US" + group[:11]
-        add_to(sums, target, weighted(mixes[tract], white, asian))
+        add_to(sums, target, weighted(mixes[tract], white, asian, origins[tract]))
     for geoid, (_, _, _, all_asian) in reference.items():
         if geoid in mixes:
             continue
@@ -248,11 +277,15 @@ def modern_mixes(reference, totals, previous, neighborhoods):
             continue
         if geoid[:3] == "150":
             mixes[geoid] = [*prior_mix(geoid, mixes)[:4], TRACTS]
+            origins[geoid] = origins.get(parent(geoid), origins[US])
             continue
         if geoid in sums:
-            mix = unweight(sums[geoid])
+            counts = sums[geoid]
+            mix = unweight(counts[:6])
+            caucasus = [ratio(n, counts[4]) for n in counts[6:]]
         else:
             mix = [*prior_mix(geoid, mixes)[:4], REGIONAL]
+            caucasus = origins.get(parent(geoid), origins[US])
         if geoid.startswith("160"):
             # Only use a tract-weighted fallback for unavailable city-level detail.
             prior = mixes.get(parent(geoid), mixes[US])
@@ -260,16 +293,33 @@ def modern_mixes(reference, totals, previous, neighborhoods):
             fallback = [*mix[:5], pattern if pattern and sum(pattern) else prior[5]]
             detail = detailed.get(geoid, {})
             local = dhca_mix(detail, totals[geoid], all_asian, previous.get(geoid), fallback)
-            if not detail and geoid in sums:
+            # A Caucasus-only record does not supply any Asian detail.
+            if geoid in sums and all(code in CAUCASUS for code in detail):
                 local[:3] = mix[:3]
                 local[4] = TRACTS | PARTIAL_MENA
+            white = totals[geoid][2]
+            caucasus = [ratio(detail.get(code, min(21, share * white)), white)
+                        for code, share in zip(CAUCASUS, caucasus, strict=True)]
+            if any(code not in detail and share for code, share in zip(CAUCASUS, caucasus)):
+                local[4] |= PARTIAL_MENA
             mix = local
         elif geoid.startswith("252"):
             # DHC-A 250 totals combine reservation and trust land, unlike 252.
             # PCT5 on the same 252 code is preferable to the combined boundary.
             mix = dhca_mix({}, totals[geoid], all_asian, previous.get(geoid), mixes[US], False)
         mixes[geoid] = mix
-    return mixes
+        origins[geoid] = caucasus
+
+    # Combine only after the original MENA fallback has been calculated for
+    # places and other boundaries. Otherwise those origins would enter twice.
+    # ACS B04004 publishes Armenian ancestry, but has no separate Georgian or
+    # Azerbaijani cell. Keep only the latter two proportions for that view.
+    acs_proxy = {}
+    for geoid, values in origins.items():
+        armenian, azerbaijani, georgian = values
+        acs_proxy[geoid] = azerbaijani + georgian
+        mixes[geoid][3] = min(1, mixes[geoid][3] + armenian + acs_proxy[geoid])
+    return mixes, acs_proxy
 
 
 def historic_mixes(year, reference, totals, details, neighborhoods, modern, ancestry):
@@ -308,8 +358,8 @@ def historic_mixes(year, reference, totals, details, neighborhoods, modern, ance
     mixes.update({target: unweight(values) for target, values in sums.items()})
     return mixes
 
-def acs_rows(neighborhoods, census_2020):
-    # These tables stay isolated from decennial counts and from the projection inputs.
+def acs_rows(neighborhoods, census_2020, acs_proxy):
+    # The 2020 proxy flows into this view only. ACS never feeds projections.
     totals = source_table("B03002")
     details = source_table("B02015")
     ancestry = source_table("B04004")
@@ -325,7 +375,7 @@ def acs_rows(neighborhoods, census_2020):
         else:
             shares = prior_mix(geoid, mixes)[:3]
             flags |= REGIONAL
-        middle = min(1, ratio(sum(ancestry[geoid]), cells[2]))
+        middle = min(1, ratio(sum(ancestry[geoid]), cells[2]) + acs_proxy.get(geoid, 0))
         mixes[geoid] = [*shares, middle, flags]
     del ancestry, details
     for geoid, cells in totals.items():
@@ -413,13 +463,13 @@ def build():
     for _, details, _, _ in inputs(2010):
         previous.update(details)
     totals, _, areas = historical_totals(2020, references["2020"])
-    mixes = modern_mixes(references["2020"], totals, previous, areas)
+    mixes, acs_proxy = modern_mixes(references["2020"], totals, previous, areas)
     periods["2020"] = stage("2020", decennial_rows(references["2020"], totals, mixes))
     del previous, totals
     middle_2020 = {g: mix[3] for g, mix in mixes.items()}
     del mixes
-    periods["acs"] = stage("acs", acs_rows(areas, references.pop("2020")))
-    del areas
+    periods["acs"] = stage("acs", acs_rows(areas, references.pop("2020"), acs_proxy))
+    del areas, acs_proxy
     first = {}
     for geoid, share in source_table("sf3").items():
         base = references["2000"].get(geoid)

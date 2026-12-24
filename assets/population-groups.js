@@ -17,8 +17,9 @@
     const area = /^N(\d{7})[A-Z0-9]+$/.exec(geoid);
     return area ? `N/${area[1]}.json.gz` : shards.pathFor(geoid);
   }
-  const loadBase = shards.shardLoader("population-groups", "20261222-2", pathFor);
-  const loadRates = shards.shardLoader("population-groups", "20261224-1", () => "jewish.json.gz");
+  const version = "20261224-2";
+  const loadBase = shards.shardLoader("population-groups", version, pathFor);
+  const loadRates = shards.shardLoader("population-groups", version, () => "jewish.json.gz");
   const newYorkStudy = "https://www.jewishdatabank.org/databank/search-results/study/716";
   const surveys = {
     ny2002: ["2002 UJA New York", newYorkStudy],
@@ -40,7 +41,7 @@
   };
 
   // The original eleven cells stay intact for reconciliation with Census totals.
-  // Each rate is the estimated fraction of White after the MENA subtraction.
+  // Each rate is the estimated fraction of White after the Middle Eastern estimate is deducted.
   function withJewish(data, geoid, rates) {
     if (!data || !rates) return data;
     const level = geoid.slice(0, 3);
@@ -174,9 +175,12 @@
       (flags & 4) ? "Some group shares use surrounding census tracts." :
       (flags & 11) ? "Missing local detail is estimated from earlier counts or larger areas." : "";
     const source = key === "acs" ? "The 2020–2024 ACS supplies race, Hispanic origin, detailed Asian groups and single ancestry. Small samples can produce estimates of zero." :
-      key === "2020" ? "The 2020 Census supplies race and Hispanic origin. The Detailed DHC-A supplies Asian and Middle Eastern or North African groups. Missing cells use available subgroups, prior census patterns or nearby areas." :
+      key === "2020" ? "The 2020 Census supplies race and Hispanic origin. The Detailed DHC-A supplies detailed origins. Missing cells use available subgroups, prior census patterns or nearby areas." :
       key === "2010" ? "The 2010 Census supplies race, Hispanic origin and Asian groups. The Middle Eastern share within White is estimated midway between the 2000 and 2020 proxies." :
       "The 2000 Census supplies race, Hispanic origin, Asian groups and first-reported ancestry.";
+    const caucasus = key === "2000" ? "The 2000 local tables list Armenian separately. Only the national table also identifies Azerbaijani, Georgian and North Caucasian origins." :
+      key === "acs" ? "We use Armenian single ancestry and estimate Azerbaijani and Georgian shares from 2020 Census data where available." :
+      "This includes Armenian, Azerbaijani and Georgian origins. The 2020 tables group North Caucasian origins with unrelated responses.";
     const table = key === "acs" ? "https://api.census.gov/data/2024/acs/acs5/groups/B02015.html" :
       key === "2020" ? "https://www.census.gov/data/tables/2023/dec/2020-census-detailed-dhc-a.html" :
       key === "2010" ? "https://api.census.gov/data/2010/dec/sf1/groups/PCT5.html" :
@@ -205,7 +209,8 @@
         <p class="stat-note">This custom grouping approximates Canadian population groups with U.S. data. ${source}</p>
         <p class="stat-note">Latin American uses Hispanic or Latino of any race. This includes some people of Spanish origin and misses some Latin Americans, including many Brazilians. All other groups use non-Hispanic counts.</p>
         <p class="stat-note">Asian subgroups are scaled to the non-Hispanic Asian population. Vietnamese is included in East Asian. Hmong and Filipino are included in Southeast Asian.</p>
-        <p class="stat-note">Middle Eastern uses Middle Eastern or North African origins, deducted from White. Ancestry tables use Arab, Assyrian/Chaldean/Syriac, Iranian and Israeli responses. Indigenous uses American Indian or Alaska Native alone.</p>
+        <p class="stat-note">Middle Eastern combines Middle Eastern, North African and separately identifiable Caucasus origins. ${caucasus} We subtract this estimate from non-Hispanic White so each person counts once.</p>
+        <p class="stat-note">Indigenous uses American Indian or Alaska Native alone.</p>
         ${jewishScope ? `<p class="stat-note">Jewish identity can overlap any group. This custom row estimates only the overlap with the remaining European / White group. It leaves every other group unchanged. The U.S. Census does not count Jewish identity.</p>
         <p class="stat-note">The estimate uses ${yearBook} American Jewish Year Book state figures and Pew’s finding that 92% of U.S. Jewish adults identified as non-Hispanic White in 2020. We apply this national percentage to all ages. ${method} ${projection ? "This scenario holds the 2020 split fixed." : earlier ? "This approximation uses the 2000 split." : ""}</p>` : ""}
         <p class="stat-note">Other or multiple groups includes Pacific Islanders, people reporting multiple races and responses outside these groups. Percentages use the entire population and are rounded to total 100%.</p>

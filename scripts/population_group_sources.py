@@ -11,6 +11,8 @@ from census_detail import DATA, STATES, history, read_json, table_lines
 races = importlib.import_module("generate-race-combinations")
 CACHE = history.CACHE / "population-groups"
 YEARS = (2000, 2010, 2020)
+# Detailed DHC-A "alone" iterations, separate from the 1071 MENA total.
+CAUCASUS = (1006, 1008, 1030)  # Armenian, Azerbaijani, Georgian
 CITY_STATES = {c["state"].lower() for c in read_json(DATA / "place-plus/index.json")["cities"]}
 # Return total, Hispanic (all races), then non-Hispanic White, Black, AIAN and Asian alone.
 COLUMNS = {2000: (83, 84, 87, 88, 89, 90), 2010: (16, 25, 18, 19, 20, 21),
@@ -203,14 +205,19 @@ def first_ancestry():
                 if geoid:
                     row = line.split(b",", 55)
                     if row[5] and int(row[5]):
-                        result[geoid] = sum(int(row[4+i]) for i in (7, 18, 48, 50)) / int(row[5])
+                        count = sum(int(row[4+i]) for i in (7, 17, 18, 48, 50))  # includes Armenian
+                        if geoid == "01000US":
+                            # PHC-T-43 Table 1 first responses, codes 101, 170, 132,
+                            # 133. These are grouped into other origins locally.
+                            count += 5264 + 6143 + 525 + 1339
+                        result[geoid] = count / int(row[5])
     return result
 
 
 def detailed_2020():
     """DHC-A T01001. Missing observations stay absent, including suppressed groups."""
     url = "https://www2.census.gov/programs-surveys/decennial/2020/data/detailed-dhc-a/2020-ddhc-a.zip"
-    keep = {str(i).encode() for i in [*range(1071, 1099), *range(3764, 3808)]}
+    keep = {str(i).encode() for i in [*CAUCASUS, *range(1071, 1099), *range(3764, 3808)]}
     result = {}
     with ZipFile(source_file(url)) as archive, archive.open("ddhca_t01001.csv") as f:
         next(f)
@@ -239,7 +246,9 @@ def acs_table(table, columns):
 
 
 def source_table(name):
-    path = CACHE / (name + ".json.gz")
+    # Earlier extracts omitted the Caucasus columns. Keep unrelated caches.
+    suffix = "-v2" if name in ("sf3", "dhca", "B04004") else ""
+    path = CACHE / (name + suffix + ".json.gz")
     if path.exists():
         with gzip.open(path, "rb") as f:
             result = json.load(f)
@@ -252,7 +261,7 @@ def source_table(name):
     elif name == "dhca":
         result = detailed_2020()
     else:
-        columns = {"B03002": [1, 12, 3, 4, 5, 6], "B02015": range(1, 36), "B04004": [6, 17, 48, 50]}
+        columns = {"B03002": [1, 12, 3, 4, 5, 6], "B02015": range(1, 36), "B04004": [6, 16, 17, 48, 50]}
         result = dict(acs_table(name, columns[name]))
     with gzip.open(path.with_suffix(".part"), "wt", compresslevel=2) as dest:
         json.dump(result, dest, separators=(",", ":"))

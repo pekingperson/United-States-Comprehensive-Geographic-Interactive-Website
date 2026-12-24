@@ -27,11 +27,45 @@ test("2020 groups move Vietnamese into East Asia and Hmong into Southeast Asia b
   assert.equal(rows[2].label, "Southeast Asian");
   assert.ok(Math.abs(rows[0].count - (34094 - 68 + 3235) * nhShare) < 1);
   assert.ok(Math.abs(rows[2].count - (10128 + 68 - 3235) * nhShare) < 1);
-  assert.equal(rows[6].count, 4181);
+  // Regional MENA plus published Armenian and Azerbaijani counts, with
+  // Georgian detail below the place-level publication threshold.
+  assert.ok(rows[6].count >= 4181 + 258 + 33 && rows[6].count <= 4181 + 258 + 33 + 21);
   assert.equal(rows[3].count + rows[4].count + rows[6].count, 43281);
   assert.equal(rows[8].count, 25372);
   assert.equal(sum(rows.map(r => r.count)), total);
   assert.match(groups.render(view("2020")), /Hmong and Filipino.*Southeast Asian/);
+});
+
+test("Caucasus origins move from European / White into Middle Eastern exactly once", () => {
+  const us = get("01000US");
+  assert.equal(us[2020][5], 2544154 + 360166 + 10321 + 21863);
+  assert.equal(us[2000][5], 1512115 + 337554 + 5264 + 6143 + 525 + 1339);
+  assert.equal(get("16000US0644000")[2020][5], 100617 + 99028 + 418 + 531);
+  assert.equal(get("05000US06037")[2020][5], 176274 + 209915 + 542 + 771);
+  const geoid = "16000US0630000"; // Glendale, California
+  const source = get(geoid);
+  const local = groups.withJewish(source, geoid, rates);
+  const records = require("../data/census-race-history/160/06.json")[geoid].records.map(history.decode);
+  const byYear = selected => groups.breakdown(local, { records, selected });
+  const published = 7032 + 70358 + 58; // MENA, Armenian and Georgian
+  assert.ok(source[2020][5] >= published && source[2020][5] <= published + 21);
+  assert.equal(source[2000][5], 60443);
+  assert.ok(Math.abs(source[2010][5] - (60443 / 105597 + source[2020][5] / 122519) / 2 * 117929) <= 1);
+  const acsMiddle = 4062 + 61254; // B04004 includes Armenian directly.
+  const proxy = (source[2020][5] - 7032 - 70358) / 122519;
+  assert.equal(source.acs[5], acsMiddle + Math.round(proxy * 119810));
+  for (const selected of ["2000", "2010", "2020", "current"]) {
+    const chart = byYear(selected);
+    const { rows, key } = chart;
+    assert.equal(rows[6].label, "Middle Eastern");
+    assert.equal(rows[6].count, source[key][5]);
+    assert.equal(rows[3].count + rows[4].count + rows[6].count, source[key][3] + source[key][5]);
+    assert.equal(sum(rows.map(r => r.count)), chart.total);
+    assert.equal(sum(rows.map(r => Math.round(10 * r.share))), 1000);
+    assert.match(groups.render(chart), /Armenian/);
+  }
+  assert.match(groups.render(byYear("2020")), /Armenian, Azerbaijani and Georgian/);
+  assert.match(groups.render(byYear("current")), /Georgian shares from 2020 Census data/);
 });
 
 test("selecting a census or ACS changes only the matching breakdown and reconciles percentages", () => {
@@ -266,7 +300,7 @@ test("Place+ neighborhood totals match each census, and every custom urban area 
 });
 
 test("unpublished tract estimates account for previously released MENA counts", () => {
-  for (const county of ["06075", "26163"]) {
+  for (const county of ["06037", "06075", "26163"]) {
     const tracts = read("140/" + county.slice(0, 3) + ".json.gz");
     const area = get("05000US" + county);
     const within = Object.entries(tracts).filter(([g, data]) => g.startsWith("14000US" + county) && data[2020]);
