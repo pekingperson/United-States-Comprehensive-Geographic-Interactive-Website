@@ -13,6 +13,11 @@ CACHE = history.CACHE / "population-groups"
 YEARS = (2000, 2010, 2020)
 # Detailed DHC-A "alone" iterations, separate from the 1071 MENA total.
 CAUCASUS = (1006, 1008, 1030)  # Armenian, Azerbaijani, Georgian
+# T01001 "alone" -> "alone or in any combination". Use a paired count only
+# when the Bureau explicitly marked the corresponding cell X, never for an
+# absent table. This includes the two groups moved across Asian regions.
+ASIAN_PAIRS = {3764: 3821, 3772: 3829, 3781: 3838, 3793: 3850, 3807: 3864,
+               3766: 3823, 3804: 3861}
 CITY_STATES = {c["state"].lower() for c in read_json(DATA / "place-plus/index.json")["cities"]}
 # Return total, Hispanic (all races), then non-Hispanic White, Black, AIAN and Asian alone.
 COLUMNS = {2000: (83, 84, 87, 88, 89, 90), 2010: (16, 25, 18, 19, 20, 21),
@@ -214,19 +219,37 @@ def first_ancestry():
     return result
 
 
-def detailed_2020():
-    """DHC-A T01001. Missing observations stay absent, including suppressed groups."""
-    url = "https://www2.census.gov/programs-surveys/decennial/2020/data/detailed-dhc-a/2020-ddhc-a.zip"
+def extract_detail(lines):
+    """Preserve the counterpart of a suppressed cell separately from an alone count."""
     keep = {str(i).encode() for i in [*CAUCASUS, *range(1071, 1099), *range(3764, 3808)]}
-    result = {}
+    pairs = {str(i).encode() for i in ASIAN_PAIRS.values()}
+    result, suppressed, companion = {}, set(), {}
+    for line in lines:
+        _, _, raw, _, code, value, annotation = line.rstrip().split(b",")
+        if code not in keep and code not in pairs:
+            continue
+        geoid = (raw[:3] + raw[5:]).decode()
+        iteration = int(code)
+        if annotation == b"X" and iteration in ASIAN_PAIRS:
+            suppressed.add((geoid, ASIAN_PAIRS[iteration]))
+        elif value.isdigit():
+            if code in pairs:
+                companion[geoid, iteration] = int(value)
+            else:
+                result.setdefault(geoid, {})[iteration] = int(value)
+    for key in sorted(suppressed):
+        if key in companion:
+            geoid, iteration = key
+            result.setdefault(geoid, {})[iteration] = companion[key]
+    return result
+
+
+def detailed_2020():
+    """Detailed DHC-A T01001, including separately published proxies for X cells."""
+    url = "https://www2.census.gov/programs-surveys/decennial/2020/data/detailed-dhc-a/2020-ddhc-a.zip"
     with ZipFile(source_file(url)) as archive, archive.open("ddhca_t01001.csv") as f:
         next(f)
-        for line in f:
-            _, _, raw, _, code, value, _ = line.rstrip().split(b",")
-            if code in keep and value.isdigit():
-                geoid = (raw[:3] + raw[5:]).decode()
-                result.setdefault(geoid, {})[int(code)] = int(value)
-    return result
+        return extract_detail(f)
 
 
 def acs_table(table, columns):
@@ -247,7 +270,8 @@ def acs_table(table, columns):
 
 def source_table(name):
     # Earlier extracts omitted the Caucasus columns. Keep unrelated caches.
-    suffix = "-v2" if name in ("sf3", "dhca", "B04004") else ""
+    # v3 distinguishes withheld individual cells from entire unpublished tables.
+    suffix = "-v3" if name == "dhca" else "-v2" if name in ("sf3", "B04004") else ""
     path = CACHE / (name + suffix + ".json.gz")
     if path.exists():
         with gzip.open(path, "rb") as f:

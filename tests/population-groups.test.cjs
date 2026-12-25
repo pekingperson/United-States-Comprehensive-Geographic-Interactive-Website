@@ -36,6 +36,31 @@ test("2020 groups move Vietnamese into East Asia and Hmong into Southeast Asia b
   assert.match(groups.render(view("2020")), /Hmong and Filipino.*Southeast Asian/);
 });
 
+test("Armour Square keeps withheld Asian detail within the census totals", () => {
+  const geoid = "N171400034";
+  const area = groups.withJewish(get(geoid), geoid, rates);
+  const archive = require("../data/place-plus/chicago.json").profiles[geoid].records.map(history.decode);
+  const tract = get("14000US17031340400")["2020"];
+  assert.deepEqual(tract.slice(0, 3), [1301, 90, 13]);
+  assert.equal(tract[9], 1404);
+  assert.ok(tract[10] & 16);
+  for (const [selected, asian, nh, east, other, unassigned] of [
+    ["2010", 9771, 9750, 9340, 218, 77],
+    ["2020", 10055, 10033, 9596, 225, 32]
+  ]) {
+    const result = groups.breakdown(area, { records: archive, selected });
+    assert.equal(archive.find(r => String(r.year) === selected).asian, asian);
+    assert.equal(result.asianTotal, nh);
+    assert.equal(result.rows[0].count, east);
+    assert.equal(result.rows.at(-1).count, other);
+    assert.equal(result.unassignedAsian, unassigned);
+    assert.equal(sum(result.rows.map(r => r.count)), result.total);
+    assert.equal(Boolean(result.flags & 16), selected === "2020");
+    assert.equal(groups.render(result).includes("withheld"), selected === "2020");
+  }
+  assert.equal(groups.breakdown(area, { records: archive, selected: "current" }).rows[0].count, 8698);
+});
+
 test("Caucasus origins move from European / White into Middle Eastern exactly once", () => {
   const us = get("01000US");
   assert.equal(us[2020][5], 2544154 + 360166 + 10321 + 21863);

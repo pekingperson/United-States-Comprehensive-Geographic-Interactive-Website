@@ -6,12 +6,13 @@ from math import floor
 
 from census_detail import DATA, read_json
 import jewish_population
-from population_group_sources import CACHE, CAUCASUS, add_to, inputs, prepare, profile_totals, races, source_table
+from population_group_sources import (ASIAN_PAIRS, CACHE, CAUCASUS, add_to, inputs, prepare,
+                                      profile_totals, races, source_table)
 
 OUT = DATA / "population-groups"
 US = "01000US"
 # Flags in position 10 of each published row.
-PARTIAL_ASIAN, PARTIAL_MENA, TRACTS, REGIONAL = 1, 2, 4, 8
+PARTIAL_ASIAN, PARTIAL_MENA, TRACTS, REGIONAL, PAIRED_ASIAN = 1, 2, 4, 8, 16
 
 
 def ratio(a, b):
@@ -79,6 +80,28 @@ def prior_mix(geoid, mixes):
     return mixes.get(parent(geoid), mixes[US])
 
 
+def fit_withheld(detail, all_asian):
+    """Use paired series as bounded estimates only for individual X cells.
+
+    T01001 pairs cover a broader population. Reserve reported alone groups
+    first, including Central and Other Asian. Scale only the estimated excess
+    over published subgroups if several pairs compete for the same people.
+    """
+    groups = {3764: range(3765, 3772), 3781: range(3782, 3792), 3793: range(3794, 3806),
+              3772: range(3773, 3780), 3807: range(3808, 3820)}
+    inferred = {}
+    available = all_asian
+    for region, children in groups.items():
+        floor_count = detail.get(region, sum(detail.get(j, 0) for j in children))
+        available -= floor_count
+        pair = ASIAN_PAIRS[region]
+        if region not in detail and pair in detail:
+            inferred[region] = (floor_count, max(0, detail[pair] - floor_count))
+    requested = sum(extra for _, extra in inferred.values())
+    scale = min(1, ratio(max(0, available), requested))
+    return {region: base + scale * extra for region, (base, extra) in inferred.items()}
+
+
 def dhca_mix(detail, base, all_asian, previous, prior, limited=True):
     """Fit released totals first, then estimate only missing components.
     In substate geographies the release thresholds are 94 (regional) and 22
@@ -95,6 +118,11 @@ def dhca_mix(detail, base, all_asian, previous, prior, limited=True):
     middle = min(1, ratio(mena, white))
     if not all_asian:
         return [0, 0, 0, middle, flags, [0] * 5]
+    # A missing whole table has a release threshold. An X in a published
+    # table does not. The importer retains paired counts only in the latter case.
+    if any(pair in detail for pair in ASIAN_PAIRS.values()):
+        detail = {**detail, **fit_withheld(detail, all_asian)}
+        flags |= PAIRED_ASIAN | PARTIAL_ASIAN
     # The 2010 PCT5 vector also has separate Hmong and Vietnamese cells.
     if previous and sum(previous):
         e, s, se, h, v = previous
@@ -102,7 +130,7 @@ def dhca_mix(detail, base, all_asian, previous, prior, limited=True):
     else:
         pattern = prior[5] if prior and len(prior) > 5 else [1, 1, 1, 0, 0]
         if any(code not in detail for code in (3764, 3781, 3793, 3766, 3804)):
-            flags |= REGIONAL
+            flags |= REGIONAL | (prior[4] & PAIRED_ASIAN if prior else 0)
     east, south, southeast, hmong, viet = pattern
     weights = [east, south, southeast]
     codes = [3764, 3781, 3793]
@@ -116,7 +144,9 @@ def dhca_mix(detail, base, all_asian, previous, prior, limited=True):
         rest = detail.get(3772, sum(detail.get(i, 0) for i in range(3773, 3780))) + detail.get(3807, 0)
         capacity = max(0, all_asian - rest - sum(regions))
         if not sum(weights[i] for i in missing):
-            weights = prior[5][:3]
+            weights = prior[5][:3] if prior else [1, 1, 1]
+            if prior:
+                flags |= prior[4] & PAIRED_ASIAN
         # A released parent is never increased to absorb a different missing parent.
         for _ in range(3):
             eligible = [i for i in missing if not limited or regions[i] < 93]
@@ -136,7 +166,13 @@ def dhca_mix(detail, base, all_asian, previous, prior, limited=True):
         if code not in detail and regions[i]:
             flags |= PARTIAL_ASIAN
         cap = 21 if limited else regions[i]
-        moved = detail.get(code, min(cap, max(0, regions[i] - parts[i]), fraction * regions[i]))
+        room = max(0, regions[i] - parts[i])
+        if code in detail:
+            moved = detail[code]
+        elif ASIAN_PAIRS[code] in detail:
+            moved = min(room, detail[ASIAN_PAIRS[code]])
+        else:
+            moved = min(cap, room, fraction * regions[i])
         moves.append(min(moved, regions[i]))
     h, v = moves
     shares = group_asian([regions[0] - h, regions[1], regions[2] - v, h, v])
@@ -225,6 +261,7 @@ def reconcile_middle_eastern(mixes, totals, detailed):
 def modern_mixes(reference, totals, previous, neighborhoods):
     detailed = source_table("dhca")
     mixes, sums, place_patterns = {}, {}, {}
+    paired_targets = set()
     # Nation, states, counties and tracts in that order, so a suppressed
     # tract can borrow the county's current mix if it lacks a local SF1 table.
     for geoid in sorted(reference):
@@ -240,6 +277,8 @@ def modern_mixes(reference, totals, previous, neighborhoods):
         if tract in mixes:
             base = totals[tract]
             add_to(sums, puma, weighted(mixes[tract], base[2], base[5], origins[tract]))
+            if base[5] and mixes[tract][4] & PAIRED_ASIAN:
+                paired_targets.add(puma)
     for _, _, _, blocks in inputs(2020):
         places = {}
         for key, (white, asian) in blocks.items():
@@ -251,6 +290,8 @@ def modern_mixes(reference, totals, previous, neighborhoods):
             for target in targets:
                 if target not in reference:
                     continue
+                if asian and mixes[tract][4] & PAIRED_ASIAN:
+                    paired_targets.add(target)
                 if target.startswith("160"):
                     # Preserve the original place intersections. Later school
                     # district and trust-land splits otherwise change ties when
@@ -269,6 +310,8 @@ def modern_mixes(reference, totals, previous, neighborhoods):
         target, group = key.split("|")
         tract = "14000US" + group[:11]
         add_to(sums, target, weighted(mixes[tract], white, asian, origins[tract]))
+        if asian and mixes[tract][4] & PAIRED_ASIAN:
+            paired_targets.add(target)
     for geoid, (_, _, _, all_asian) in reference.items():
         if geoid in mixes:
             continue
@@ -276,15 +319,19 @@ def modern_mixes(reference, totals, previous, neighborhoods):
             mixes[geoid] = [0] * 5
             continue
         if geoid[:3] == "150":
-            mixes[geoid] = [*prior_mix(geoid, mixes)[:4], TRACTS]
+            prior = prior_mix(geoid, mixes)
+            mixes[geoid] = [*prior[:4], TRACTS | (prior[4] & PAIRED_ASIAN if all_asian else 0)]
             origins[geoid] = origins.get(parent(geoid), origins[US])
             continue
         if geoid in sums:
             counts = sums[geoid]
             mix = unweight(counts[:6])
+            if geoid in paired_targets:
+                mix[4] |= PAIRED_ASIAN
             caucasus = [ratio(n, counts[4]) for n in counts[6:]]
         else:
-            mix = [*prior_mix(geoid, mixes)[:4], REGIONAL]
+            prior = prior_mix(geoid, mixes)
+            mix = [*prior[:4], REGIONAL | (prior[4] & PAIRED_ASIAN if all_asian else 0)]
             caucasus = origins.get(parent(geoid), origins[US])
         if geoid.startswith("160"):
             # Only use a tract-weighted fallback for unavailable city-level detail.
@@ -296,7 +343,7 @@ def modern_mixes(reference, totals, previous, neighborhoods):
             # A Caucasus-only record does not supply any Asian detail.
             if geoid in sums and all(code in CAUCASUS for code in detail):
                 local[:3] = mix[:3]
-                local[4] = TRACTS | PARTIAL_MENA
+                local[4] = mix[4] | PARTIAL_MENA
             white = totals[geoid][2]
             caucasus = [ratio(detail.get(code, min(21, share * white)), white)
                         for code, share in zip(CAUCASUS, caucasus, strict=True)]

@@ -17,7 +17,7 @@
     const area = /^N(\d{7})[A-Z0-9]+$/.exec(geoid);
     return area ? `N/${area[1]}.json.gz` : shards.pathFor(geoid);
   }
-  const version = "20261224-2";
+  const version = "20261224-3";
   const loadBase = shards.shardLoader("population-groups", version, pathFor);
   const loadRates = shards.shardLoader("population-groups", version, () => "jewish.json.gz");
   const newYorkStudy = "https://www.jewishdatabank.org/databank/search-results/study/716";
@@ -156,6 +156,7 @@
         count: modeled ? null : jewish.count });
     }
     return { rows, flags: cells[10], key, projection, earlier, jewishScope: jewish?.scope,
+      asianTotal: modeled ? null : cells[9], unassignedAsian: modeled ? null : cells[9] - sum(cells.slice(0, 3)),
       total: modeled ? null : total(cells) };
   }
 
@@ -172,6 +173,7 @@
       key === "acs" ? "ACS 2024 5-year estimate" : `${key} Census estimate`;
     const explanation = projection ? "The projected race and ethnicity totals use the 2020 subgroup mix. These are illustrative percentages, with no ACS input." :
       earlier ? "Approximate shares use this census’s broad categories with the 2000 local mix, including the Asian share of the combined Asian and Pacific Islander category." :
+      (flags & 16) ? "The Census Bureau withheld some 2020 Asian subgroup counts. These estimates use related counts that include people reporting more than one group." :
       (flags & 4) ? "Some group shares use surrounding census tracts." :
       (flags & 11) ? "Missing local detail is estimated from earlier counts or larger areas." : "";
     const source = key === "acs" ? "The 2020–2024 ACS supplies race, Hispanic origin, detailed Asian groups and single ancestry. Small samples can produce estimates of zero." :
@@ -195,6 +197,8 @@
       (jewishScope === "sea" ? "Seattle uses the distribution of Jewish adults as a proxy for all ages. " : "") +
       "These are modeled shares, and variation within each survey area is uncertain." :
       jewishScope === "county" ? "PRRI’s 2020 religious affiliation estimates guide the distribution across counties. This profile uses a county average or a blend of county averages." : "";
+    const asianDetail = result.asianTotal > 0 ?
+      `Of ${result.asianTotal.toLocaleString("en-US")} non-Hispanic Asian-alone residents, ${(result.asianTotal - result.unassignedAsian).toLocaleString("en-US")} are assigned to the three Asian regions. ${result.unassignedAsian.toLocaleString("en-US")} are included in “Other or multiple groups” because their origin is outside those regions or unresolved.` : "";
     const bars = rows.map(row => `<div class="bar-row historical-race-row">
       <span>${row.label}${row.label === "Jewish" ? " (est.)" : ""}</span>
       <span class="bar-track" aria-hidden="true"><span class="bar-fill" style="width:${row.share}%;background:${row.color}"></span></span>
@@ -203,12 +207,13 @@
     return `<p class="stat-note population-group-period"><strong>${name}</strong> · One group per person</p>
       ${explanation ? `<p class="stat-note">${explanation}</p>` : ""}
       ${bars}
+      ${asianDetail ? `<p class="stat-note">${asianDetail}</p>` : ""}
       <p class="stat-note">${note}</p>
       <details class="race-projection-details">
         <summary>How these estimates are grouped</summary>
         <p class="stat-note">This custom grouping approximates Canadian population groups with U.S. data. ${source}</p>
         <p class="stat-note">Latin American uses Hispanic or Latino of any race. This includes some people of Spanish origin and misses some Latin Americans, including many Brazilians. All other groups use non-Hispanic counts.</p>
-        <p class="stat-note">Asian subgroups are scaled to the non-Hispanic Asian population. Vietnamese is included in East Asian. Hmong and Filipino are included in Southeast Asian.</p>
+        <p class="stat-note">Asian subgroups are scaled to the non-Hispanic Asian population. Hispanic residents who reported Asian alone are included in Latin American. Vietnamese is included in East Asian. Hmong and Filipino are included in Southeast Asian.</p>
         <p class="stat-note">Middle Eastern combines Middle Eastern, North African and separately identifiable Caucasus origins. ${caucasus} We subtract this estimate from non-Hispanic White so each person counts once.</p>
         <p class="stat-note">Indigenous uses American Indian or Alaska Native alone.</p>
         ${jewishScope ? `<p class="stat-note">Jewish identity can overlap any group. This custom row estimates only the overlap with the remaining European / White group. It leaves every other group unchanged. The U.S. Census does not count Jewish identity.</p>
@@ -216,6 +221,7 @@
         <p class="stat-note">Other or multiple groups includes Pacific Islanders, people reporting multiple races and responses outside these groups. Percentages use the entire population and are rounded to total 100%.</p>
         <div class="population-group-sources">
           <a class="race-history-source" href="${table}" target="_blank" rel="noreferrer">U.S. source table ↗</a>
+          ${flags & 16 ? '<a class="race-history-source" href="https://www2.census.gov/programs-surveys/decennial/2020/data/detailed-dhc-a/detailed-dhc-a-summary-file-technical-document.pdf#page=8" target="_blank" rel="noreferrer">Census suppression rules ↗</a>' : ""}
           ${study ? `<a class="race-history-source" href="${study[1]}" target="_blank" rel="noreferrer">${study[0]} study ↗</a>` : ""}
           ${jewishScope ? '<a class="race-history-source" href="https://www.pewresearch.org/religion/2021/05/11/jewish-americans-in-2020/" target="_blank" rel="noreferrer">Pew survey ↗</a>' : ""}
           <a class="race-history-source" href="https://www23.statcan.gc.ca/imdb/p3Var.pl?Function=DECI&amp;Id=1323415" target="_blank" rel="noreferrer">Canadian definitions ↗</a>
